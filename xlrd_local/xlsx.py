@@ -56,7 +56,10 @@ def ensure_elementtree_imported(verbosity, logfile):
             ET_has_iterparse = True
         except NotImplementedError:
             pass
-    Element_has_iter = hasattr(ET, 'ElementTree') and hasattr(ET.ElementTree, 'iter')
+    try:
+        Element_has_iter = hasattr(ET, 'parse') and hasattr(ET.parse(BYTES_IO(b'<a/>')), 'iter')
+    except Exception:
+        Element_has_iter = hasattr(ET, 'ElementTree') and hasattr(getattr(ET, 'ElementTree', ET), 'iter')
     if verbosity:
         etree_version = repr([
             (item, getattr(ET, item))

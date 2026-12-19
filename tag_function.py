@@ -1,90 +1,142 @@
-from aqt import QMessageBox, QWidget
-from aqt import mw
+"""Batch add tags to Anki notes based on a word list.
+
+The public functions call into Anki's collection API and are intended to run
+inside a ``CollectionOp`` background thread; no Qt UI code is used here.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Callable, List, Optional
 
 from . import xlrd_local
+from .anki_compat import UndoSession
+from .logic import (
+    BatchResult,
+    ValidationError,
+    decode_text_bytes,
+    dedupe_word_list,
+    field_search,
+    normalize_word_list_path,
+    parse_text_word_list,
+    read_word_list_from_spreadsheet,
+    tag_search,
+)
+
+# ``progress(done, total, current_item)`` returns False to stop early.
+ProgressCallback = Callable[..., bool]
 
 
-def add_tag(select_tag_value, add_tag_value, field_name_value, file_path_value):
-
-    self = QWidget()
-
-    if field_name_value == "" or add_tag_value == "":
-        QMessageBox.warning(
-            self,
-            "Warning",
-            "The Field Name or the Tag cannot be null!",
-            QMessageBox.StandardButton.Yes,
-        )
-        return
-
-    # wrong file path
-    if len(file_path_value) < 2:
-        QMessageBox.warning(
-            self,
-            "Warning",
-            "Must select a word list file to execute!",
-            QMessageBox.StandardButton.Yes,
-        )
-        return
-
-    # wrong file type
-    file_type = file_path_value[file_path_value.rfind(".") + 1 :]
-    if file_type != "xls" and file_type != "xlsx" and file_type != "txt":
-        QMessageBox.critical(
-            self,
-            "Wrong!",
-            "Please select the correct file format!\r\n.txt .xls .xlsx",
-            QMessageBox.StandardButton.Yes,
-        )
-        return
-
-    word_list = []
-    if file_type == "txt":
-        # txt
-        t = open(file_path_value, encoding="UTF-8")
-        for line in t:
-            line = line.strip().replace("\n", "").replace("\r", "")
-            word_list.append(line)
+def load_word_list(file_path: str) -> List[str]:
+    """Load and deduplicate words from a .txt/.xls/.xlsx word list."""
+    path = normalize_word_list_path(file_path)
+    suffix = Path(path).suffix.lower()
+    if suffix == ".txt":
+        try:
+            data = Path(path).read_bytes()
+        except OSError as exc:
+            raise ValidationError(f"Cannot read the word list file: {exc}") from exc
+        words = parse_text_word_list(decode_text_bytes(data))
     else:
-        # xls, xlsx
-        workbook = xlrd_local.open_workbook(file_path_value)
-        sheet = workbook.sheet_by_index(0)
-        for i in range(0, sheet.nrows):
-            word = sheet.row_values(i)[0].strip()
-            if word != "":
-                word_list.append(word)
+        try:
+            workbook = xlrd_local.open_workbook(path)
+            words = read_word_list_from_spreadsheet(workbook)
+        except Exception as exc:
+            raise ValidationError(
+                f"Cannot parse the spreadsheet word list: {exc}"
+            ) from exc
+    return dedupe_word_list(words)
 
-    word_list = set(word_list)
 
-    number = 0
-    if select_tag_value == "":
-        for word in word_list:
-            cards_id = mw.col.find_cards(field_name_value + ":" + word)
-            if cards_id:
-                for card_id in cards_id:
-                    note = mw.col.get_card(card_id).note()
-                    # tags = note.tags
-                    # if select_tag_value not in tags:
-                    note.add_tag(add_tag_value)
-                    mw.col.update_note(note)
-                    number += 1
+def run_add_tags(
+    select_tag_value: str,
+    add_tag_value: str,
+    field_name_value: str,
+    file_path_value: str,
+    *,
+    col: Any,
+    progress: Optional[ProgressCallback] = None,
+) -> BatchResult:
+    """Add ``add_tag_value`` to notes whose field matches the word list.
 
+    - Notes are processed once even when they have multiple cards.
+    - Existing tags are not added again.
+    - Every changed note is saved, and the whole change set is wrapped in a
+      single custom undo entry.
+    - Returning ``False`` from ``progress`` stops early; changes already made
+      are still committed as one undo step.
+    """
+    tag = (select_tag_value or "").strip()
+    add_tag = (add_tag_value or "").strip()
+    field_name = (field_name_value or "").strip()
+    if not field_name:
+        raise ValidationError("The Field Name cannot be empty.")
+    if not add_tag:
+        raise ValidationError("The Tag to add cannot be empty.")
+
+    words = load_word_list(file_path_value)
+    if not words:
+        raise ValidationError("The word list is empty.")
+    word_set = set(words)
+
+    result = BatchResult()
+    note_ids: List[int] = []
+    if tag:
+        note_ids = list(col.find_notes(tag_search(tag)))
     else:
-        cards_id = mw.col.find_cards("tag:" + select_tag_value)
-        if cards_id:
-            for card_id in cards_id:
-                note = mw.col.get_card(card_id).note()
-                word = mw.col.get_card(card_id).note()[field_name_value]
-                if word in word_list:
-                    note.add_tag(add_tag_value)
-                    mw.col.update_note(note)
-                    number += 1
+        for word in words:
+            try:
+                note_ids.extend(col.find_notes(field_search(field_name, word)))
+            except Exception as exc:
+                result.failed.append(f"search {word!r}: {exc}")
+        note_ids = list(dict.fromkeys(note_ids))
 
-    # show a message box
-    QMessageBox.information(
-        self,
-        "Result",
-        "Update cards count: %d" % number
-        + "\r\nReopen the window to refresh the changes.",
-        QMessageBox.StandardButton.Yes,
+    result.total = len(note_ids)
+    if not note_ids:
+        return result
+
+    undo = UndoSession(col, "Batch Add Tags")
+    try:
+        for index, note_id in enumerate(note_ids):
+            if progress is not None and not progress(index, len(note_ids), str(note_id)):
+                result.cancelled = True
+                break
+            try:
+                note = col.get_note(note_id)
+                if field_name not in note:
+                    result.skipped += 1
+                    result.failed.append(f"note {note_id}: missing field {field_name}")
+                    continue
+                if tag and note[field_name] not in word_set:
+                    result.skipped += 1
+                    continue
+                if add_tag in note.tags:
+                    result.skipped += 1
+                    continue
+                note.add_tag(add_tag)
+                undo.save(note)
+                result.updated += 1
+            except Exception as exc:
+                result.skipped += 1
+                result.failed.append(f"note {note_id}: {exc}")
+    finally:
+        result.changes = undo.finish()
+    return result
+
+
+def add_tag(
+    select_tag_value: str,
+    add_tag_value: str,
+    field_name_value: str,
+    file_path_value: str,
+) -> BatchResult:
+    """Compatibility wrapper using ``aqt.mw.col`` (blocking, main thread)."""
+    from aqt import mw
+
+    return run_add_tags(
+        select_tag_value,
+        add_tag_value,
+        field_name_value,
+        file_path_value,
+        col=mw.col,
     )
