@@ -25,6 +25,7 @@ from .logic import (
     is_plausible_word,
     parse_media_response,
     tag_search,
+    validate_audio_template,
     validate_audio_url,
     validate_sleep_ms,
     validate_sound_type,
@@ -72,7 +73,7 @@ class AudioOptions:
             save_field=save_field,
             prefix=prefix,
             sound_type=validate_sound_type(sound_type),
-            api=validate_audio_url(api),
+            api=validate_audio_template(api),
             sleep_ms=validate_sleep_ms(sleep_time),
         )
 

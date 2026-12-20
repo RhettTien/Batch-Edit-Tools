@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import html
 import re
+import string
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
@@ -301,6 +302,36 @@ def validate_audio_url(url: str) -> str:
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValidationError("Audio API must be an http(s) URL.")
     return url
+
+
+def validate_audio_template(api_base: str) -> str:
+    """Validate an audio API prefix or ``{word}``/``{type}`` template.
+
+    Plain prefixes (the default legacy form) are accepted as long as they are
+    an http(s) URL.  Templates may reference only ``{word}`` and ``{type}``
+    without conversions or format specs; stray or unclosed braces are
+    rejected before the batch starts instead of failing on every note.
+    """
+    api = validate_audio_url(api_base)
+    if "{" not in api and "}" not in api:
+        return api
+    formatter = string.Formatter()
+    try:
+        parsed = list(formatter.parse(api))
+    except ValueError as exc:
+        raise ValidationError(f"Audio API template is malformed: {exc}") from exc
+    for _literal, field_name, format_spec, conversion in parsed:
+        if field_name is None:
+            continue
+        if field_name not in ("word", "type"):
+            raise ValidationError(
+                "Audio API template only supports {word} and {type} placeholders."
+            )
+        if format_spec or conversion:
+            raise ValidationError(
+                "Audio API template placeholders cannot use format specs or conversions."
+            )
+    return api
 
 
 def validate_sound_type(sound_type: str) -> str:

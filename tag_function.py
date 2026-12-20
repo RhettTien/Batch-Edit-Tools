@@ -48,6 +48,17 @@ def load_word_list(file_path: str) -> List[str]:
     return dedupe_word_list(words)
 
 
+def matches_word_list(note: Any, field_name: str, word_set: set) -> bool:
+    """Return True when the note's field is exactly one of the word-list words.
+
+    Both branches (with and without a source tag) use this exact-match check
+    so Anki's substring field search can never add the tag to a note whose
+    field merely contains a listed word (for example ``car`` inside ``card``).
+    """
+    value = (note[field_name] or "").strip()
+    return value in word_set
+
+
 def run_add_tags(
     select_tag_value: str,
     add_tag_value: str,
@@ -107,7 +118,7 @@ def run_add_tags(
                     result.skipped += 1
                     result.failed.append(f"note {note_id}: missing field {field_name}")
                     continue
-                if tag and note[field_name] not in word_set:
+                if not matches_word_list(note, field_name, word_set):
                     result.skipped += 1
                     continue
                 if add_tag in note.tags:

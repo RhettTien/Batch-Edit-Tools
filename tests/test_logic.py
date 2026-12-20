@@ -27,6 +27,7 @@ from logic import (
     parse_media_response,
     parse_text_word_list,
     tag_search,
+    validate_audio_template,
     validate_audio_url,
     validate_sleep_ms,
     validate_sound_type,
@@ -145,6 +146,25 @@ class AudioHelperTests(unittest.TestCase):
             validate_sleep_ms("-1")
         with self.assertRaises(ValidationError):
             validate_audio_url("ftp://example.com/x")
+
+    def test_audio_template_validation(self) -> None:
+        self.assertEqual(
+            validate_audio_template("https://example.com/?audio="),
+            "https://example.com/?audio=",
+        )
+        self.assertEqual(
+            validate_audio_template("https://example.com/{word}?type={type}"),
+            "https://example.com/{word}?type={type}",
+        )
+        for bad in (
+            "https://example.com/{unknown}",
+            "https://example.com/{word",
+            "https://example.com/word}",
+            "https://example.com/{word!r}",
+            "https://example.com/{word:>10}",
+        ):
+            with self.assertRaises(ValidationError, msg=bad):
+                validate_audio_template(bad)
 
     def test_parse_media_response(self) -> None:
         self.assertEqual(parse_media_response(b"ID3\x04" + b"0" * 100, "audio/mpeg", "u"), ".mp3")

@@ -174,6 +174,46 @@ class TagBatchTests(unittest.TestCase):
         )
         self.assertEqual(result.updated, 2)
 
+    def test_exact_match_skips_substrings_without_tag(self) -> None:
+        class SubstringCol(FakeCol):
+            def find_notes(self, query: str):
+                # Simulate Anki's substring field search matching "card"
+                # for word "car".
+                hits = super().find_notes(query)
+                if query == "Word:car":
+                    hits.extend(
+                        nid for nid, note in self.notes.items()
+                        if note["Word"] == "card"
+                    )
+                return hits
+
+        col = SubstringCol([
+            FakeNote(1, {"Word": "car"}, tags=[]),
+            FakeNote(2, {"Word": "card"}, tags=[]),
+        ])
+        words = Path(self.tmp.name) / "cars.txt"
+        words.write_text("car\n", encoding="utf-8")
+        result = tag_function.run_add_tags(
+            "", "Known", "Word", str(words), col=col
+        )
+        self.assertEqual(result.updated, 1)
+        self.assertEqual(col.notes[1].tags, ["Known"])
+        self.assertEqual(col.notes[2].tags, [])
+
+    def test_exact_match_skips_substrings_with_tag(self) -> None:
+        col = FakeCol([
+            FakeNote(1, {"Word": "car"}, tags=["marked"]),
+            FakeNote(2, {"Word": "card"}, tags=["marked"]),
+        ])
+        words = Path(self.tmp.name) / "car2.txt"
+        words.write_text("car\n", encoding="utf-8")
+        result = tag_function.run_add_tags(
+            "marked", "Known", "Word", str(words), col=col
+        )
+        self.assertEqual(result.updated, 1)
+        self.assertEqual(col.notes[1].tags, ["marked", "Known"])
+        self.assertEqual(col.notes[2].tags, ["marked"])
+
     def test_cancel_keeps_changes_as_one_step(self) -> None:
         col = FakeCol([
             FakeNote(1, {"Word": "apple"}, tags=["marked"]),

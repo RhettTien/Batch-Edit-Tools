@@ -131,15 +131,24 @@ class MainWindow(QDialog):
         if not clear and old_text == "":
             show_error(self, "Warning", "Enter the text you want to replace.")
             return
-        if not clear:
-            choice = QMessageBox.question(
-                self,
-                "Confirm",
-                "This will modify matching notes. Continue?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        if clear:
+            prompt = (
+                f"Clear the whole '{field}' field for all notes tagged '{tag}'?\n"
+                "This modifies matching notes and can be undone from Anki's undo menu."
             )
-            if choice != QMessageBox.StandardButton.Yes:
-                return
+        else:
+            prompt = (
+                f"Replace text in the '{field}' field of notes tagged '{tag}'?\n"
+                "This modifies matching notes and can be undone from Anki's undo menu."
+            )
+        choice = QMessageBox.question(
+            self,
+            "Confirm",
+            prompt,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if choice != QMessageBox.StandardButton.Yes:
+            return
 
         runner = TaskRunner(
             self,
