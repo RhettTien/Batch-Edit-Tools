@@ -2,85 +2,97 @@
 
 [简体中文](README.zh_CN.md) | **English**
 
-## If you have a need to batch edit card tag or field or audio, you should try this plugin.
+Batch add tags from a word list, batch replace or clear field content, and batch
+add audio pronunciations to Anki notes.
 
-> NOTE: **The plug-in only in the windows operating system has been tested, the test text for the English language, if you edit the text of other languages, please make a backup first!**
+> **Back up your collection first.** These tools change many notes at once.
+> A batch change is saved as a single Anki undo step, so it can be reverted
+> from Anki's undo menu. The interface follows Anki's UI language (English or
+> Simplified Chinese).
 
-**Tested version:** 
+## Features
+
+### Batch Add Tag
+
+- Filter notes with an optional tag and compare one field against a word list.
+- Matching is an **exact word match** (after trimming whitespace) in both
+  modes, so searching `car` never tags a note whose field is `card`.
+- The tag to add is required; notes that already have it are skipped.
+- Word lists: `.txt` (UTF-8, UTF-16 or GB18030; blank lines ignored),
+  `.xls`, `.xlsx` (first sheet, first column).
+- Notes are processed once even if they have multiple cards.
+- Reopen the browser window to see new tags.
+
+### Batch Replace Text
+
+- A tag and field name are required; notes with the tag are processed once.
+- **Replace As HTML**: replacement text is inserted verbatim. Without it, plain
+  text is HTML-escaped and line breaks become `<br>`.
+- **Clear the whole field** empties matching field content. Both modes ask for
+  confirmation and are saved as one undo step.
+- A missing field or a note that fails to update is skipped and reported in the
+  result summary.
+
+### Batch Add Audio
+
+- Reads the word from a source field of notes with the selected tag, downloads
+  its pronunciation, stores it through Anki's media manager in
+  `collection.media`, and appends `[sound:filename]` to the target field.
+- Default API: `https://dict.youdao.com/dictvoice?audio=` with a sound type of
+  `0` (US) or `1` (UK). A custom API can be an http(s) prefix, or a template
+  containing `{word}` and/or `{type}`, e.g.
+  `https://example.com/audio/{word}?type={type}`. Only those placeholders are
+  supported.
+- Downloads check HTTP status and content type/audio header. Existing media
+  files are reused instead of downloaded again. Per-note failures are skipped
+  and reported; they do not stop the batch.
+- Generated filenames are sanitized; path separators and `..` are not allowed.
+- Files are always stored in Anki's media folder, so no folder picker is shown.
+
+## Background tasks, progress and undo
+
+- All three tools run on a background thread so Anki stays responsive. A
+  progress dialog shows progress; close/Esc on it requests cancellation.
+- Cancelling stops the batch and keeps changes already made as one undo step.
+- While a task is running, closing its dialog is blocked; wait for completion
+  or cancel from the progress dialog. Reopening a tool reuses the existing
+  dialog.
+
+## Installation
+
+Requires Anki 2.1.61 or newer (desktop only, tested on Windows). Python 3.9+.
+
+1. Download the `.ankiaddon` release, or build one:
+   `python scripts/build_addon.py`
+2. In Anki: Tools → Add-ons → Install from file, then choose the `.ankiaddon`.
+3. The tools appear under **Tools → Batch Edit Tools** when you open Browse.
+
+Dependencies: Anki provides `aqt`, Qt (PyQt5/PyQt6) and its Python environment.
+Install `requests` if it is not already present (see `requirements.txt`).
+`xlrd_local/` is bundled for spreadsheet parsing.
+
+## Development
+
+```powershell
+python -m unittest discover -s tests -v
+python scripts/build_addon.py
 ```
-Win 11 23H2(10-10.0.22621), Anki 23.10.1 (Pyqt6), Python 3.9.15 Qt 6.6.0 PyQt 6.6.0
-Win 10 22H2(10-10.0.19045), Anki 2.1.61 (Pyqt5), Python 3.9.15 Qt 6.4.2 PyQt 6.4.0
-Win 10 21H2(10-10.0.22621), Anki 23.10.1 (Pyqt6), Python 3.9.15 Qt 5.15.2 PyQt 5.15.5
-```
 
----
+Repository layout:
 
-<img src=".\screenshot\white.png" alt="white" style="zoom:50%;" />
+- `__init__.py` – add-on entry point and browser menu
+- `logic.py` – pure helpers (word lists, search escaping, replacement, filenames, audio URLs)
+- `i18n.py` – English / Simplified Chinese strings
+- `tag_function.py`, `text_function.py`, `audio_function.py` – batch operations
+- `task_runner.py`, `anki_compat.py` – background task runner and undo/media helpers
+- `dialogs.py`, `tag_ui.py`, `text_ui.py`, `audio_ui.py` – Qt dialogs
+- `xlrd_local/` – bundled xlrd subset for `.xls`/`.xlsx`
+- `tests/` – unit tests
+- `scripts/build_addon.py` – package builder
 
-<img src=".\screenshot\black.png" alt="black" style="zoom:50%;" />
+Note: changes are unit-tested with fake collections; verify in real Anki
+before release.
 
----
+## Licence
 
-**Plugin Launch Portal:**
-
-<img src=".\screenshot\start.png" alt="black" style="zoom:75%;" />
-
----
-
-## Batch add tags according to the specified vocabulary list.
-
-<img src=".\screenshot\tag_01.png" alt="black" style="zoom:75%;" />
-
-Filter the cards according to the specified tags, then look up the contents of the card field, compare it with the word list, and add the specified tags to this card after a successful match.
-
-The tag item is optional, it can make the search to the scope of more accurate, if you want to find the card does not contain the tag can be unselected.
-
-As you can see, the word list file only supports the `.txt` `.xls` `.xlsx` file format.
-
-For `.xls` `.xlsx` files, the plug-in reads only the first column of the first sheet.
-
-**Please check your list of words carefully to make sure each is a complete word!**
-
-You need to reopen the browser window to see the new add tags.
-
----
-
-## Batch Replaces(or Empty ) the contents of the specified fields.
-
-<img src=".\screenshot\text_01.png" alt="black" style="zoom:75%;" />
-
-> NOTE: **If the field contains hypertext elements such as HTML, you need to be aware that incorrect text substitution can cause display problems for your card**!
-
-Filter the cards according to the specified tags, find the text of the specified fields in the card, and match the part of the text to be replaced.
-
-**Batch Empty Field Content:** Clicking the `All` button will populate the `totally-all-content` character, the plugin will select the content of the specified field of the card, and if the `Input New Some Content` text box is left **empty**, it will perform a field clearing operation.
-
----
-
-## Batch add word pronunciations based on API.
-
-<img src=".\screenshot\audio_01.png" alt="black" style="zoom:75%;" />
-
-Get the pronunciation of the word through the API, then save the media file locally and add the media file to the specified field of the card.
-
-The plugin uses **Youdao** API by default, you can also use other APIs, but be careful to make sure the format matches.
-The plugin gets the address of the audio file in the format `api_link + word + sound_type`, which will eventually be combined into a link that can be accessed in the browser, all the plugin does is to simulate accessing and saving the file in the browser.
-
----
-
-**If you trigger this error message, don't worry, the plugin will still work fine, I haven't figured out what's going on yet.**
-
-```
-Caught exception:
-Traceback (most recent call last):
-  File "aqt.main", line 275, in on_focus_changed
-  File "_aqt.hooks", line 3460, in __call__
-  File "aqt.main", line 822, in on_focus_did_change
-AttributeError: 'QObject' object has no attribute 'window'
-```
-
-**If you trigger another bug, please copy the detailed error message and submit an issue, and I'll fix it as soon as possible.**
-
----
-
-Gets the plug-in installation number: <a href="https://ankiweb.net/shared/info/1609139780">AnkiWeb</a>
+Apache License 2.0. See [LICENSE](LICENSE).
