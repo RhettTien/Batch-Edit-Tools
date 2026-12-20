@@ -25,10 +25,9 @@ DLF = sys.stdout # Default Log File
 
 ET = None
 ET_has_iterparse = False
-Element_has_iter = False
 
 def ensure_elementtree_imported(verbosity, logfile):
-    global ET, ET_has_iterparse, Element_has_iter
+    global ET, ET_has_iterparse
     if ET is not None:
         return
     if "IronPython" in sys.version:
@@ -36,19 +35,16 @@ def ensure_elementtree_imported(verbosity, logfile):
         #### 2.7.2.1: fails later with
         #### NotImplementedError: iterparse is not supported on IronPython. (CP #31923)
     else:
-        try: import defusedxml.cElementTree as ET
+        try:
+            import defusedxml.ElementTree as ET
         except ImportError:
-            try: import xml.etree.cElementTree as ET
+            try:
+                import lxml.etree as ET
             except ImportError:
-                try: import cElementTree as ET
+                try:
+                    import xml.etree.ElementTree as ET
                 except ImportError:
-                    try: import lxml.etree as ET
-                    except ImportError:
-                        try: import xml.etree.ElementTree as ET
-                        except ImportError:
-                            try: import elementtree.ElementTree as ET
-                            except ImportError:
-                                raise Exception("Failed to import an ElementTree implementation")
+                    raise Exception("Failed to import an ElementTree implementation")
     if hasattr(ET, 'iterparse'):
         _dummy_stream = BYTES_IO(b'')
         try:
@@ -56,7 +52,6 @@ def ensure_elementtree_imported(verbosity, logfile):
             ET_has_iterparse = True
         except NotImplementedError:
             pass
-    Element_has_iter = hasattr(ET, 'ElementTree') and hasattr(ET.ElementTree, 'iter')
     if verbosity:
         etree_version = repr([
             (item, getattr(ET, item))
@@ -64,6 +59,13 @@ def ensure_elementtree_imported(verbosity, logfile):
             if item.lower().replace('_', '') == 'version'
         ])
         print(ET.__file__, ET.__name__, etree_version, ET_has_iterparse, file=logfile)
+
+
+def _iter_elements(tree):
+    """Iterate all elements of ``tree`` across ElementTree implementations."""
+    if hasattr(tree, "iter"):
+        return tree.iter()
+    return tree.getiterator()
 
 def split_tag(tag):
     pos = tag.rfind('}') + 1
@@ -263,7 +265,7 @@ class X12General(object):
             fprintf(self.logfile, "\n=== %s ===\n", heading)
         self.tree = ET.parse(stream)
         getmethod = self.tag2meth.get
-        for elem in self.tree.iter() if Element_has_iter else self.tree.getiterator():
+        for elem in _iter_elements(self.tree):
             if self.verbosity >= 3:
                 self.dump_elem(elem)
             meth = getmethod(elem.tag)
@@ -309,7 +311,7 @@ class X12Book(X12General):
         self.tree = ET.parse(stream)
         getmenu = self.core_props_menu.get
         props = {}
-        for elem in self.tree.iter() if Element_has_iter else self.tree.getiterator():
+        for elem in _iter_elements(self.tree):
             if self.verbosity >= 3:
                 self.dump_elem(elem)
             menu = getmenu(elem.tag)
@@ -805,22 +807,19 @@ def open_workbook_2007_xml(zf,
     bk.ragged_rows = ragged_rows
 
     x12book = X12Book(bk, logfile, verbosity)
-    zflo = zf.open(component_names['xl/_rels/workbook.xml.rels'])
-    x12book.process_rels(zflo)
-    del zflo
-    zflo = zf.open(component_names['xl/workbook.xml'])
-    x12book.process_stream(zflo, 'Workbook')
-    del zflo
+    with zf.open(component_names['xl/_rels/workbook.xml.rels']) as zflo:
+        x12book.process_rels(zflo)
+    with zf.open(component_names['xl/workbook.xml']) as zflo:
+        x12book.process_stream(zflo, 'Workbook')
     props_name = 'docprops/core.xml'
     if props_name in component_names:
-        zflo = zf.open(component_names[props_name])
-        x12book.process_coreprops(zflo)
+        with zf.open(component_names[props_name]) as zflo:
+            x12book.process_coreprops(zflo)
 
     x12sty = X12Styles(bk, logfile, verbosity)
     if 'xl/styles.xml' in component_names:
-        zflo = zf.open(component_names['xl/styles.xml'])
-        x12sty.process_stream(zflo, 'styles')
-        del zflo
+        with zf.open(component_names['xl/styles.xml']) as zflo:
+            x12sty.process_stream(zflo, 'styles')
     else:
         # seen in MS sample file MergedCells.xlsx
         pass
@@ -828,32 +827,28 @@ def open_workbook_2007_xml(zf,
     sst_fname = 'xl/sharedstrings.xml'
     x12sst = X12SST(bk, logfile, verbosity)
     if sst_fname in component_names:
-        zflo = zf.open(component_names[sst_fname])
-        x12sst.process_stream(zflo, 'SST')
-        del zflo
+        with zf.open(component_names[sst_fname]) as zflo:
+            x12sst.process_stream(zflo, 'SST')
 
     for sheetx in range(bk.nsheets):
         fname = x12book.sheet_targets[sheetx]
-        zflo = zf.open(component_names[fname])
         sheet = bk._sheet_list[sheetx]
         x12sheet = X12Sheet(sheet, logfile, verbosity)
         heading = "Sheet %r (sheetx=%d) from %r" % (sheet.name, sheetx, fname)
-        x12sheet.process_stream(zflo, heading)
-        del zflo
+        with zf.open(component_names[fname]) as zflo:
+            x12sheet.process_stream(zflo, heading)
 
         rels_fname = 'xl/worksheets/_rels/%s.rels' % fname.rsplit('/', 1)[-1]
         if rels_fname in component_names:
-            zfrels = zf.open(rels_fname)
-            x12sheet.process_rels(zfrels)
-            del zfrels
+            with zf.open(rels_fname) as zfrels:
+                x12sheet.process_rels(zfrels)
 
         for relid, reltype in x12sheet.relid2reltype.items():
             if reltype == 'comments':
                 comments_fname = x12sheet.relid2path.get(relid)
                 if comments_fname and comments_fname in component_names:
-                    comments_stream = zf.open(comments_fname)
-                    x12sheet.process_comments_stream(comments_stream)
-                    del comments_stream
+                    with zf.open(comments_fname) as comments_stream:
+                        x12sheet.process_comments_stream(comments_stream)
 
         sheet.tidy_dimensions()
 

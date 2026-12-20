@@ -1,167 +1,257 @@
-import os
+"""Fetch pronunciations and attach them to notes.
+
+Network and file I/O happen without touching Qt, so the batch task can run in
+a background thread.  Media files are stored through Anki's media manager.
+"""
+
+from __future__ import annotations
+
 import time
-from aqt import QApplication, QLabel, QMainWindow, QMessageBox, QWidget, mw
+from dataclasses import dataclass
+from typing import Any, Callable, Optional, Tuple
+
 import requests
 
+from .anki_compat import UndoSession
+from .i18n import tr
+from .logic import (
+    AUDIO_EXTENSIONS,
+    BatchCancelled,
+    BatchResult,
+    DEFAULT_AUDIO_API,
+    DEFAULT_PREFIX,
+    DEFAULT_SLEEP_MS,
+    ValidationError,
+    build_audio_stem,
+    build_audio_url,
+    is_plausible_word,
+    parse_media_response,
+    tag_search,
+    validate_audio_template,
+    validate_sleep_ms,
+    validate_sound_type,
+)
 
-def add_audio(
-    # select tag name
-    select_tag_value,
-    # field name
-    find_word_name_value,
-    save_field_name_value,
-    # prefix file name
-    prefix_name,
-    # emit sound
-    emit_sound_type,
-    # api
-    audio_API,
-    # sleep time
-    sleep_time,
-    # folder path
-    folder_path
-    ):
-    self = QWidget()
-    
-    # tag or field name not null
-    if(find_word_name_value == "" or select_tag_value == ""):
-        QMessageBox.warning(self, "Waring", "The Field Name or the Tag cannot be null!",QMessageBox.StandardButton.Yes)
+# ``progress(done, total, current_item)`` returns False to stop early.
+ProgressCallback = Callable[..., bool]
+
+REQUEST_TIMEOUT = (10, 30)
+USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36"
+)
+
+
+@dataclass
+class AudioOptions:
+    find_field: str
+    save_field: str
+    prefix: str = DEFAULT_PREFIX
+    sound_type: str = "0"
+    api: str = DEFAULT_AUDIO_API
+    sleep_ms: int = DEFAULT_SLEEP_MS
+
+    @classmethod
+    def validated(
+        cls,
+        *,
+        find_field: str,
+        save_field: str,
+        prefix: str,
+        sound_type: str,
+        api: str,
+        sleep_time: object,
+    ) -> "AudioOptions":
+        find_field = (find_field or "").strip()
+        save_field = (save_field or "").strip()
+        if not find_field:
+            raise ValidationError(key="error.read_field_empty")
+        if not save_field:
+            raise ValidationError(key="error.write_field_empty")
+        prefix = (prefix or "").strip() or DEFAULT_PREFIX
+        return cls(
+            find_field=find_field,
+            save_field=save_field,
+            prefix=prefix,
+            sound_type=validate_sound_type(sound_type),
+            api=validate_audio_template(api),
+            sleep_ms=validate_sleep_ms(sleep_time),
+        )
+
+
+def _download_audio(
+    session: requests.Session,
+    url: str,
+    *,
+    timeout: Tuple[float, float] = REQUEST_TIMEOUT,
+    retries: int = 2,
+    cancel_check: Optional[Callable[[], bool]] = None,
+) -> Tuple[bytes, str]:
+    """Return ``(content, extension)``; retry transient network errors."""
+    for attempt in range(retries + 1):
+        if cancel_check is not None and cancel_check():
+            raise BatchCancelled(tr("error.cancelled"))
+        try:
+            response = session.get(
+                url, timeout=timeout, headers={"User-Agent": USER_AGENT}
+            )
+            if cancel_check is not None and cancel_check():
+                raise BatchCancelled(tr("error.cancelled"))
+            if response.status_code != 200:
+                raise ValidationError(
+                    key="error.http_status", status=response.status_code, url=url
+                )
+            content_type = response.headers.get("Content-Type", "")
+            ext = parse_media_response(response.content, content_type, url)
+            return response.content, ext
+        except BatchCancelled:
+            raise
+        except requests.RequestException as exc:
+            if attempt < retries:
+                _sleep_interruptible(0.5 * (attempt + 1), cancel_check)
+                continue
+            raise ValidationError(key="error.download_failed", url=url, error=exc) from exc
+    raise ValidationError(key="error.download_failed_short", url=url)
+
+
+def _sleep_interruptible(seconds: float, cancel_check: Optional[Callable[[], bool]]) -> None:
+    """Sleep up to ``seconds``, waking early if cancellation is requested."""
+    if cancel_check is None:
+        time.sleep(seconds)
         return
-    
-    if(save_field_name_value == ""):
-        QMessageBox.warning(self, "Waring", "Please select the field to which the audio file will be written!",QMessageBox.StandardButton.Yes)
-        return
-    
-    # save file prefix
-    if(prefix_name == ""):
-        prefix_name = "ODH_youdao_encn_"
-        
-    # US or UK sound, default US
-    if(emit_sound_type == ""):
-        emit_sound_type = "0"
-    
-    # default Youdao API
-    if(audio_API == ""):
-        audio_API = "https://dict.youdao.com/dictvoice?audio="
-    
-    if(sleep_time == ""):
-        sleep_time = 198
-    
-    sleep_times = 0
+    deadline = time.monotonic() + seconds
+    while True:
+        if cancel_check():
+            raise BatchCancelled(tr("error.cancelled"))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 0.05))
+
+
+def _existing_media(media: Any, stem: str) -> str:
+    """Return an existing media file name for ``stem`` if one is present."""
+    for ext in AUDIO_EXTENSIONS:
+        candidate = stem + ext
+        try:
+            if media.have(candidate):
+                return candidate
+        except Exception:
+            continue
+    return ""
+
+
+def _attach_sound(note: Any, save_field: str, filename: str) -> bool:
+    """Append a ``[sound:...]`` reference, preserving other field content."""
+    current = note[save_field]
+    sound = f"[sound:{filename}]"
+    if sound in current:
+        return False
+    value = current.strip()
+    value = (value + " " + sound).strip() if value else sound
+    note[save_field] = value
+    return True
+
+
+def run_add_audio(
+    select_tag_value: str,
+    find_field_name: str,
+    save_field_name: str,
+    prefix_name: str,
+    emit_sound_type: str,
+    audio_api: str,
+    sleep_time: object,
+    *,
+    col: Any,
+    progress: Optional[ProgressCallback] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
+    session: Optional[requests.Session] = None,
+) -> BatchResult:
+    """Download and attach pronunciations for notes matching a tag.
+
+    - Per-note failures (empty field, non-word content, missing field, network
+      or format errors) are collected and skipped; the batch continues.
+    - Files are written through ``col.media.write_data`` so Anki's media
+      database stays consistent; an existing media file is reused instead of
+      downloading again.
+    - Existing ``[sound:...]`` references in the target field are preserved;
+      duplicates are not added.
+    - The whole change set is saved as a single undo entry.
+    """
+    tag = (select_tag_value or "").strip()
+    if not tag:
+        raise ValidationError(key="error.tag_empty")
+    options = AudioOptions.validated(
+        find_field=find_field_name,
+        save_field=save_field_name,
+        prefix=prefix_name,
+        sound_type=emit_sound_type,
+        api=audio_api,
+        sleep_time=sleep_time,
+    )
+
+    note_ids = list(col.find_notes(tag_search(tag)))
+    result = BatchResult(total=len(note_ids))
+    if not note_ids:
+        return result
+
+    own_session = session is None
+    session = session or requests.Session()
+    undo = UndoSession(col, tr("undo.add_audio"))
     try:
-        sleep_times = int(sleep_time)
-    except:
-        QMessageBox.critical(self, "Wrong!", "The sleep time must be a Number!",QMessageBox.StandardButton.Yes)
-        return
-    
-    if(sleep_times < 0):
-        QMessageBox.critical(self, "Waring", "Time cannot be negative.!",QMessageBox.StandardButton.Yes)
-        return
-    
-    if(sleep_times > 20000):
-        choice = QMessageBox.warning(self, "Waring", "There's been a pause of more than 20 seconds.\r\nAre you sure you want to continue?",QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
-        if(choice == QMessageBox.StandardButton.No):
-            return
-    
-    # save file path
-    if(folder_path == ""):
-        QMessageBox.warning(self, "Waring", "Please select the folder where you want to save your media, the default path is\r\n'C:/Users/PC_user_name/AppData/Roaming/Anki2/anki_local_user_name/collection.media'",QMessageBox.StandardButton.Yes)
-        return
-    
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (Windows NT 6.1; WOW64) AppleWebKit/537.36 '
-                      '(KHTML, like Gecko) Chrome/86.0.4240.198 Safari/537.36'
-    }
-    
-    global count
-    count = 0
-    not_word = 0
-    cards_id_list = mw.col.find_cards("tag:" + select_tag_value)
-    for i in cards_id_list:
+        for index, note_id in enumerate(note_ids):
+            if cancel_check is not None and cancel_check():
+                result.cancelled = True
+                break
+            if progress is not None and not progress(index, len(note_ids), ""):
+                result.cancelled = True
+                break
+            if index and options.sleep_ms:
+                try:
+                    _sleep_interruptible(options.sleep_ms / 1000, cancel_check)
+                except BatchCancelled:
+                    result.cancelled = True
+                    break
 
-        card = mw.col.get_card(i)
-        note = card.note()
-        
-        # try block definitions to the outside can be faster
-        # get a word
-        word = ""
+            label = tr("failure.label_note", nid=note_id)
+            try:
+                note = col.get_note(note_id)
+                if options.find_field not in note:
+                    raise ValidationError(key="error.missing_field", field=options.find_field)
+                if options.save_field not in note:
+                    raise ValidationError(key="error.missing_field", field=options.save_field)
+                raw_word = (note[options.find_field] or "").strip()
+                if not raw_word:
+                    raise ValidationError(key="error.empty_word_field")
+                if not is_plausible_word(raw_word):
+                    raise ValidationError(key="error.not_single_word", word=repr(raw_word))
+                label = raw_word
+                stem = build_audio_stem(raw_word, options.prefix, options.sound_type)
+                filename = _existing_media(col.media, stem)
+                if not filename:
+                    url = build_audio_url(options.api, raw_word, options.sound_type)
+                    content, ext = _download_audio(
+                        session, url, cancel_check=cancel_check
+                    )
+                    filename = stem + ext
+                    stored = col.media.write_data(filename, content)
+                    if stored and stored != filename:
+                        filename = stored
+                if not _attach_sound(note, options.save_field, filename):
+                    result.skipped += 1
+                    continue
+                undo.save(note)
+                result.updated += 1
+            except BatchCancelled:
+                result.cancelled = True
+                break
+            except Exception as exc:
+                result.skipped += 1
+                result.failed.append(f"{label}: {exc}")
+    finally:
         try:
-            # whether the field you are looking for exists
-            word = note[find_word_name_value]
-        except:
-            QMessageBox.critical(self, "Wrong!", "The filtered card does not have the specified Field, please select another one!",QMessageBox.StandardButton.Yes)
-            return
-        
-        if(str(word) == ""):
-            not_word += 1
-            if(not_word == 20):
-                QMessageBox.warning(self, "Waring", "The field doesn't seem to be a word field!",QMessageBox.StandardButton.Yes)
-                return
-            return
-        
-        if(is_english_word(word) == False):
-            QMessageBox.warning(self, "Waring", "The field doesn't seem to be a word field!",QMessageBox.StandardButton.Yes)
-            return
-        
-        try:
-            # existence of fields that can be written to
-            temp = note[save_field_name_value]
-        except:
-            QMessageBox.critical(self, "Wrong!", "Media file field does not exist!",QMessageBox.StandardButton.Yes)
-            return
-        
-        # audio file link
-        # audio = "https://dict.youdao.com/dictvoice?audio=" + word + "%7D&type=1"
-        audio_link = audio_API + word + "%7D&type=" + str(emit_sound_type)
-        
-        # file name
-        media_name = prefix_name + word + "_" + str(emit_sound_type) + ".mp3"
-        
-        # save file path
-        file_save_path = folder_path + "/" + media_name
-        
-        time.sleep( sleep_times / 1000 )
-        
-        # save the audio file
-        save_audio_file = requests.get(url=audio_link, headers=headers).content
-        with open(file_save_path, "wb") as f:
-            f.write(save_audio_file)
-            
-        is_exist = os.path.exists(file_save_path)
-        if(is_exist):
-            # write to card
-            fill_str = "[sound:" + media_name + "]"
-            note[save_field_name_value] = fill_str
-            note.flush()
-            count += 1
-            
-        # QApplication.processEvents()
-        
-        update_window = ShowChangeCount(self)  
-        update_window.show()
-        
-    QMessageBox.information(self, "Result", "Update cards count: %d" % count,QMessageBox.StandardButton.Yes)
-    
-# Next version update: Enabling multithreading can speed up execution, need to consider the accuracy of the counting function.
-
-def is_english_word(character):
-    for cha in character:
-        if not 'A' <= cha <= 'Z' and not 'a' <= cha <= 'z':
-            return False
-    else:
-        return True
-
-class ShowChangeCount(QMainWindow):
-    def __init__(self, parent=None):
-        super(ShowChangeCount, self).__init__(parent) 
-        # window title
-        self.setWindowTitle('Wait a minute.')  
-        self.setGeometry(700, 300, 320, 100)
-        # message
-        self.label_info = QLabel("Update cards count: %d" % count, self)  
-        self.label_info.resize(300,30)
-        self.label_info.setStyleSheet("QLabel{font-size : 20px; font: bold; color : green;}");
-        self.label_info.move(40,40)
-        
-        self.show()
-        QApplication.processEvents()
+            result.changes = undo.finish()
+        finally:
+            if own_session:
+                session.close()
+    return result

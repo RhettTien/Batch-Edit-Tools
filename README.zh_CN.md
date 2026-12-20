@@ -2,87 +2,92 @@
 
 **简体中文** | [English](README.md)
 
-## 根据指定的词汇表文件，批量添加标签到匹配到的卡片；批量修改卡片字段的内容；批量移除字段中 HTML 的标签等。
+根据词表文件批量添加标签、批量替换或清空字段内容、根据 API 批量添加单词发音。
 
-> 注意：**这个插件仅在 windows 平台测试通过，测试中处理的卡片文本为英文，如果你需要处理的卡片是别的语言，请先做好数据库备份！**
+> **请先备份集合。** 这些工具会一次修改大量笔记。一次批量修改会保存为 Anki
+> 的单个撤销步骤，可在撤销菜单中撤销。界面跟随 Anki 的 UI 语言（简体中文或英文）。
 
-**通过测试的版本:** 
+## 界面截图（旧版）
 
-```
-Win 11 23H2(10-10.0.22621), Anki 23.10.1 (Pyqt6), Python 3.9.15 Qt 6.6.0 PyQt 6.6.0
-Win 10 22H2(10-10.0.19045), Anki 2.1.61 (Pyqt5), Python 3.9.15 Qt 6.4.2 PyQt 6.4.0
-Win 10 21H2(10-10.0.22621), Anki 23.10.1 (Pyqt6), Python 3.9.15 Qt 5.15.2 PyQt 5.15.5
-```
+> 以下截图来自旧版本。布局和部分文案已经变化：图中的 **All**、**SaveFolder**
+> 按钮已被移除，清空字段现在改为勾选项。截图仅作大致参考。
 
----
+![批量编辑工具对话框](screenshot/white.png)
 
-<img src=".\screenshot\white.png" alt="white" style="zoom:50%;" />
+![批量编辑工具对话框（暗色模式）](screenshot/black.png)
 
-<img src=".\screenshot\black.png" alt="black" style="zoom:50%;" />
+![浏览器菜单入口](screenshot/start.png)
 
----
+![批量添加标签对话框](screenshot/tag_01.png)
 
-**工具入口：**
+![批量替换文本对话框](screenshot/text_01.png)
 
-<img src=".\screenshot\start.png" alt="black" style="zoom:75%;" />
+![批量添加音频对话框](screenshot/audio_01.png)
 
----
+## 功能
 
-## 根据词汇表文件批量添加标签。
+### 批量添加标签
 
-<img src=".\screenshot\tag_01.png" alt="black" style="zoom:75%;" />
+- 可选按标签筛选笔记，并将指定字段与词表比较。
+- 两种模式都使用**精确匹配**（去除首尾空白后比较），搜索 `car` 不会给字段为 `card` 的笔记打标签。
+- 要添加的标签必填；已包含该标签的笔记会跳过。
+- 词表格式：`.txt`（支持 UTF-8、UTF-16、GB18030；忽略空行）、`.xls`、`.xlsx`（只读取第一个 sheet 的第一列）。
+- 同一笔记即使有多张卡片也只处理一次。
+- 新标签需要重新打开卡片浏览窗口才能看到。
 
-根据指定的标签筛选卡片，然后查找指定卡片字段的内容，与单词列表进行比较，匹配成功后将添加指定的标签到该卡片。
+### 批量替换文本
 
-标签项是可选的，它可以让搜索到的范围更准确，如果要查找的卡片不包含任何标签，可以不选。确保你的笔记模板只记录一种笔记类型，要筛选的字段最好是唯一的，可以避免在无关的卡片也添加标签。
+- 标签名和字段名必填；同一张笔记只处理一次。
+- 勾选 **Replace As HTML** 时新内容原样写入；不勾选时纯文本会被 HTML 转义，换行转换为 `<br>`。
+- 勾选 **Clear the whole field** 会清空匹配笔记的整个字段。两种模式都会弹出确认框，并保存为单个撤销步骤。
+- 缺少字段或更新失败的笔记会跳过，并在结果摘要中列出。
 
-单词列表文件格式仅支持 `.txt` `.xls` `.xlsx` 。
+### 批量添加音频
 
-对于 `.xls` `.xlsx` 格式的文件，只会读取第一个 sheet 中的第一列的内容。
+- 读取指定标签笔记源字段中的单词，下载发音并通过 Anki 的媒体管理器写入 `collection.media`，再把 `[sound:文件名]` 追加到目标字段。
+- 默认 API：`https://dict.youdao.com/dictvoice?audio=`，发音类型 `0`（美式）或 `1`（英式）。自定义 API 可以使用 http(s) 前缀，或包含 `{word}` / `{type}` 的模板，例如
+  `https://example.com/audio/{word}?type={type}`。只支持这两个占位符。
+- 下载会检查 HTTP 状态、Content-Type 和音频文件头。已存在的媒体文件会复用，不重复下载。单条失败会跳过并记录，不会中断整批任务。
+- 生成的文件名会过滤路径分隔符、`..` 等非法字符。
+- 文件始终保存在 Anki 的媒体目录中，不再选择保存文件夹。
 
-**确保你的单词列表中都是完整的单词，以避免出现未知错误。**
+## 后台任务、进度与撤销
 
-最后，你需要重新打开卡片浏览窗口才能看到新添加的标签。
+- 三个功能都在后台线程运行，Anki 界面保持响应。进度窗口会显示进度；关闭进度窗口或按 Esc 会请求取消。
+- 取消后会停止任务，已完成的修改仍会保留为一个撤销步骤。
+- 任务运行时不能关闭工具窗口；请等待完成，或在进度窗口取消。重复打开会复用已有窗口。
 
----
+## 安装
 
-## 批量替换(清空)指定字段的内容。
+需要 Anki 2.1.61 或更高版本（仅桌面端，在 Windows 上测试过），Python 3.9+。
 
-<img src=".\screenshot\text_01.png" alt="black" style="zoom:75%;" />
+1. 下载 `.ankiaddon` 发布包，或自行构建：`python scripts/build_addon.py`
+2. 在 Anki 中打开 工具 → 附加组件 → 从文件安装，选择 `.ankiaddon`。
+3. 打开浏览窗口后，在 **工具 → 批量编辑工具** 中使用。
 
-> 注意：**如果卡片中存在 HTML 代码，错误的文本替换可能会造成卡片不能正常显示内容！**
+依赖：Anki 自带 `aqt`、Qt（PyQt5/PyQt6）和 Python 环境；若没有 `requests` 需安装（见 `requirements.txt`）。`xlrd_local/` 已随仓库提供，用于解析表格文件。
 
-根据指定的标签筛选卡片，查找卡片中指定字段的文本，并匹配要替换的文本部分。
+## 开发
 
-如果新的文本包含 HTML 渲染样式，勾选 **Replace As HTML** 可以保存原来的样式。
-
-**批量清空卡片字段：**点击 `All` 按钮，将自动填充 `totally-all-content` 文本，这个特定文本会被插件识别，然后让 `Input New Some Content` 新文本框留空，会清空所有匹配到的卡片的指定字段内容。
-
----
-
-## 根据API添加单词的发音。
-
-<img src=".\screenshot\audio_01.png" alt="black" style="zoom:75%;" />
-
-根据标签筛选卡片，读取到卡片指定字段的单词，然后根据 API 获取单词的发音，并保存媒体文件，添加到卡片的指定字段。
-
-插件默认使用 **Youdao** API，你也可以使用其他 API，但要确保 API 的调用格式和插件相匹配。插件会获取音频文件的地址，格式为 "api_link + word + sound_type"，这些地址最终会组合成一个可以在浏览器中访问的链接，插件所做的只是模拟在浏览器中访问和保存文件。
-
----
-
-**如果你在使用中遇到了这个错误弹窗，忽略就好，它不会影响插件的正常运行，我还没搞明白哪里出的问题。**
-
-```
-Caught exception:
-Traceback (most recent call last):
-  File "aqt.main", line 275, in on_focus_changed
-  File "_aqt.hooks", line 3460, in __call__
-  File "aqt.main", line 822, in on_focus_did_change
-AttributeError: 'QObject' object has no attribute 'window'
+```powershell
+python -m unittest discover -s tests -v
+python scripts/build_addon.py
 ```
 
-**如果你遇到了其他的 bug，请复制完整的错误信息，你可以在 Github 提交一个 issue，或者在Anki插件页面留言，我会尽快修复。**
+目录说明：
 
----
+- `__init__.py`：附加组件入口与浏览菜单
+- `logic.py`：纯逻辑工具（词表、搜索转义、替换、文件名、音频 URL）
+- `i18n.py`：英文 / 简体中文文案
+- `tag_function.py`、`text_function.py`、`audio_function.py`：批量操作
+- `task_runner.py`、`anki_compat.py`：后台任务与撤销/媒体兼容
+- `dialogs.py`、`tag_ui.py`、`text_ui.py`、`audio_ui.py`：Qt 对话框
+- `xlrd_local/`：随仓库附带的 xlrd 子集，用于 `.xls`/`.xlsx`
+- `tests/`：单元测试
+- `scripts/build_addon.py`：打包脚本
 
-获取插件的安装代码：<a href="https://ankiweb.net/shared/info/1609139780">AnkiWeb</a>
+注意：目前测试使用模拟集合，发布前需要在真实 Anki 中验证。
+
+## 许可
+
+Apache License 2.0，见 [LICENSE](LICENSE)。

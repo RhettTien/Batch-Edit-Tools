@@ -127,21 +127,27 @@ def open_workbook(filename=None,
             pprint.pprint(component_names, logfile)
         if 'xl/workbook.xml' in component_names:
             from . import xlsx
-            bk = xlsx.open_workbook_2007_xml(
-                zf,
-                component_names,
-                logfile=logfile,
-                verbosity=verbosity,
-                use_mmap=use_mmap,
-                formatting_info=formatting_info,
-                on_demand=on_demand,
-                ragged_rows=ragged_rows,
-            )
-            return bk
+            try:
+                bk = xlsx.open_workbook_2007_xml(
+                    zf,
+                    component_names,
+                    logfile=logfile,
+                    verbosity=verbosity,
+                    use_mmap=use_mmap,
+                    formatting_info=formatting_info,
+                    on_demand=on_demand,
+                    ragged_rows=ragged_rows,
+                )
+                return bk
+            finally:
+                zf.close()
         if 'xl/workbook.bin' in component_names:
+            zf.close()
             raise XLRDError('Excel 2007 xlsb file; not supported')
         if 'content.xml' in component_names:
+            zf.close()
             raise XLRDError('Openoffice.org ODS file; not supported')
+        zf.close()
         raise XLRDError('ZIP file contents not a known type of workbook')
 
     from . import book
