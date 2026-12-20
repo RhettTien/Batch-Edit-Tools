@@ -39,11 +39,19 @@ def load_word_list(file_path: str) -> List[str]:
             raise ValidationError(key="error.read_word_list", error=exc) from exc
         words = parse_text_word_list(decode_text_bytes(data))
     else:
+        workbook = None
         try:
-            workbook = xlrd_local.open_workbook(path)
+            workbook = xlrd_local.open_workbook(path, verbosity=0)
             words = read_word_list_from_spreadsheet(workbook)
         except Exception as exc:
             raise ValidationError(key="error.parse_spreadsheet", error=exc) from exc
+        finally:
+            release = getattr(workbook, "release_resources", None)
+            if callable(release):
+                try:
+                    release()
+                except Exception:
+                    pass
     return dedupe_word_list(words)
 
 

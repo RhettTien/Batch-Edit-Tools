@@ -46,7 +46,7 @@
 - 把取消响应轮询放进下载循环（下载重试与 `time.sleep` 期间无法响应取消）。[已完成：请求前后检查、可中断等待；阻塞中的 HTTP 请求仍要等超时返回]
 - UI 线程执行较重的查询改为从 `col.models.all()` 直接取字段（逐标签 `find_notes` 会阻塞界面）。[已完成]
 - 工具窗口与本地化：UI 所有文案根据 Anki 主程序语言自动切换中文/英文（此前全部硬编码英文，错误信息也散落在各层）。[已完成：新增 `i18n.py`，错误改为 key + 参数，按 `defaultLang` 判断]
-- 评估并更新内置 `xlrd_local`（版本 1.2.0，含 Python 2 兼容代码，体量大且属于旧解析器）。[已完成修复 Python 3.11 `getiterator` 崩溃；是否改用 openpyxl / 放弃 `.xls` 待讨论]
+- 评估并更新内置 `xlrd_local`（版本 1.2.0，含 Python 2 兼容代码，体量大且属于旧解析器）。[已完成方案 C：保留 `xlrd_local` 并做最小影响优化——修复 Python 3.11 XML 迭代兼容、改用 `defusedxml.ElementTree`、with 管理 zip 流并自动关闭、释放工作簿资源；不引入 openpyxl]
 - 补充 `manifest.json` 并验证新版 Anki 兼容性（仅声明测试到 Anki 23.10.1，直接依赖 `aqt.browser.browser.Browser`）。[已完成：已新增 manifest，入口改为兼容读取；最低版本声明仍待确认]
 - 补充自动化测试（当前至少覆盖词表解析、字段匹配替换、文件名校验和计数逻辑）。[部分完成：已有 43 个单元测试覆盖纯逻辑、假集合、本地化和打包校验；`UndoSession` 异常、`TaskRunner`、UI 校验、`.xls` 样本仍缺]
 - 补充打包脚本与依赖说明（无构建 `.ankiaddon` 的脚本、无 `requirements.txt`）。[已完成：含 manifest 必填字段/类型校验、归档内容校验和单元测试]
@@ -65,9 +65,9 @@
 
 ## 新增待办
 
-- 拆分 `xlrd_local`：`.xlsx` 改用 openpyxl / 精简解析，`.xls` 是否保留及依赖打包方式。[待讨论]
+- 拆分 `xlrd_local`：`.xlsx` 改用 openpyxl / 精简解析，`.xls` 是否保留及依赖打包方式。[已决定：方案 C，保留 `xlrd_local`，不引入 openpyxl]
 - CI：增加 Python 3.9 / 3.11 矩阵工作流，运行测试、编译检查和打包脚本。[已完成：`.github/workflows/ci.yml`]
 - 打包脚本增加 manifest 字段校验、归档内容校验与发布前检查。[已完成]
-- 补测试：`UndoSession` 异常合并、`TaskRunner` 主线程回调与取消、UI 表单校验、`.xlsx`/`.xls` 解析样本。[待补]
+- 补测试：`UndoSession` 异常合并、`TaskRunner` 主线程回调与取消、UI 表单校验、`.xlsx`/`.xls` 解析样本。[部分完成：已补 `.xlsx` 回归测试（共享字符串、数字、中文、内联字符串、zip 关闭）；`.xls` 样本仍缺]
 - 第三方许可说明：`xlrd_local` 为 BSD 风格许可，项目为 Apache 2.0；若引入 openpyxl 需一并说明。[待补，随依赖方案一起决定]
 - 在真实 Anki 2.1.61（Qt5）与 23.10.1+（Qt6）回归三个功能：进度、取消、撤销、窗口生命周期、媒体写入。[待实机验证]
