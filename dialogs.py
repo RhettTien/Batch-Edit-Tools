@@ -9,10 +9,11 @@ from aqt.qt import (
     QDialog,
     QDialogButtonBox,
     QLabel,
+    QMessageBox,
     QVBoxLayout,
 )
 
-from .logic import BatchResult, tag_search
+from .logic import BatchResult
 
 
 def choose_from_list(
@@ -52,14 +53,10 @@ def choose_from_list(
 
 
 def show_error(parent: Any, title: str, message: str) -> None:
-    from aqt.qt import QMessageBox
-
     QMessageBox.warning(parent, title, message)
 
 
 def show_result(parent: Any, result: BatchResult, action: str) -> None:
-    from aqt.qt import QMessageBox
-
     QMessageBox.information(parent, "Result", result.format_message(action))
 
 
@@ -71,41 +68,101 @@ def tag_items(mw: Any) -> List[str]:
 
 
 def field_items(mw: Any, tag: str = "") -> List[str]:
-    """Return field names for notes matching ``tag`` (or for all tags)."""
+    """Return field names from all note types without searching notes.
+
+    Reading ``col.models.all()`` avoids running one ``find_notes`` query per
+    tag on the UI thread.  The result covers every note type and is sorted.
+    """
     col = mw.col
     try:
-        if tag:
-            note_ids = list(col.find_notes(tag_search(tag)))
-            if note_ids:
-                return sorted(set(col.field_names_for_note_ids([note_ids[0]])))
         fields = set()
-        for tag_name in col.tags.all() or []:
-            note_ids = list(col.find_notes(tag_search(tag_name)))
-            if note_ids:
-                fields.update(col.field_names_for_note_ids([note_ids[0]]))
-        if not fields:
-            # Fall back to the standard note type fields via models.
-            for model in col.models.all():
-                for field in model.get("flds", []):
-                    name = field.get("name")
-                    if name:
-                        fields.add(name)
+        for model in col.models.all() or []:
+            for field in model.get("flds", []):
+                name = field.get("name")
+                if name:
+                    fields.add(name)
         return sorted(fields)
     except Exception:
         return []
 
 
-def present_dialog(dialog: Any) -> None:
-    """Show a modeless dialog and keep it alive on the Anki main window."""
+class BatchDialog(QDialog):
+    """Base dialog that keeps itself alive while a batch task is running."""
+
+    def __init__(self, parent: Any = None) -> None:
+        super().__init__(parent)
+        self._runner: Any = None
+
+    def set_running(self, running: bool) -> None:
+        self._busy = bool(running)
+        start_btn = getattr(self, "_start_btn", None)
+        if start_btn is not None:
+            start_btn.setEnabled(not running)
+
+    def closeEvent(self, event: Any) -> None:
+        if self._runner is not None:
+            QMessageBox.information(
+                self,
+                "Task running",
+                "A batch task is still running.\n"
+                "Wait for it to finish or cancel it from Anki's progress window.",
+            )
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def reject(self) -> None:
+        # Esc is routed through reject() rather than closeEvent().
+        if self._runner is not None:
+            QMessageBox.information(
+                self,
+                "Task running",
+                "A batch task is still running.\n"
+                "Wait for it to finish or cancel it from Anki's progress window.",
+            )
+            return
+        super().reject()
+
+
+def open_dialog(cls: type, parent: Any = None) -> Any:
+    """Create or reuse a singleton dialog for ``cls`` on the Anki main window."""
     from aqt import mw
 
-    previous = getattr(mw, "_batch_edit_dialog", None)
-    if previous is not None:
+    key = f"{cls.__module__}.{cls.__qualname__}"
+    registry = getattr(mw, "_batch_edit_dialogs", None)
+    if registry is None:
+        registry = {}
+        mw._batch_edit_dialogs = registry
+
+    dialog = registry.get(key)
+    if dialog is not None:
+        if getattr(dialog, "_finished", False):
+            registry.pop(key, None)
+            dialog = None
+        else:
+            try:
+                dialog.show()
+                dialog.raise_()
+                dialog.activateWindow()
+                return dialog
+            except Exception:
+                registry.pop(key, None)
+                dialog = None
+
+    dialog = cls(parent or mw.app.activeWindow() or mw)
+    registry[key] = dialog
+    dialog._finished = False  # type: ignore[attr-defined]
+
+    def forget(_result: Any = None, _key: str = key, _dialog: Any = dialog) -> None:
         try:
-            previous.close()
+            _dialog._finished = True  # type: ignore[attr-defined]
+            registry.pop(_key, None)
+            _dialog.deleteLater()
         except Exception:
             pass
-    mw._batch_edit_dialog = dialog
+
+    dialog.finished.connect(forget)
     dialog.show()
     dialog.raise_()
     dialog.activateWindow()
+    return dialog

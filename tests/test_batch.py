@@ -358,6 +358,28 @@ class AudioBatchTests(unittest.TestCase):
             session.urls, ["https://dict.youdao.com/dictvoice?audio=banana&type=0"]
         )
 
+    def test_cancel_stops_download_loop_and_keeps_single_undo_step(self) -> None:
+        col = self._col()
+        calls = {"n": 0}
+
+        def cancel_check() -> bool:
+            calls["n"] += 1
+            # Allow the first note (loop check + pre/post download checks)
+            # to finish, then cancel before the next note starts.
+            return calls["n"] > 3
+
+        session = FakeSession([
+            FakeResponse(b"ID3\x04" + b"0" * 200),
+        ])
+        result = audio_function.run_add_audio(
+            "a", "Word", "Audio", "", "", "", "",
+            col=col, session=session, cancel_check=cancel_check,
+        )
+        self.assertTrue(result.cancelled)
+        self.assertEqual(result.updated, 1)
+        self.assertEqual(len(session.urls), 1)
+        self.assertEqual(col.undo_entries, ["Batch Add Audio"])
+
 
 if __name__ == "__main__":
     unittest.main()

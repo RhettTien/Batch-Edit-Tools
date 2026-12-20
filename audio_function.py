@@ -15,6 +15,7 @@ import requests
 from .anki_compat import UndoSession
 from .logic import (
     AUDIO_EXTENSIONS,
+    BatchCancelled,
     BatchResult,
     DEFAULT_AUDIO_API,
     DEFAULT_PREFIX,
@@ -84,13 +85,18 @@ def _download_audio(
     *,
     timeout: Tuple[float, float] = REQUEST_TIMEOUT,
     retries: int = 2,
+    cancel_check: Optional[Callable[[], bool]] = None,
 ) -> Tuple[bytes, str]:
     """Return ``(content, extension)``; retry transient network errors."""
     for attempt in range(retries + 1):
+        if cancel_check is not None and cancel_check():
+            raise BatchCancelled("The task was cancelled.")
         try:
             response = session.get(
                 url, timeout=timeout, headers={"User-Agent": USER_AGENT}
             )
+            if cancel_check is not None and cancel_check():
+                raise BatchCancelled("The task was cancelled.")
             if response.status_code != 200:
                 raise ValidationError(
                     f"HTTP {response.status_code} while downloading {url}"
@@ -98,12 +104,29 @@ def _download_audio(
             content_type = response.headers.get("Content-Type", "")
             ext = parse_media_response(response.content, content_type, url)
             return response.content, ext
+        except BatchCancelled:
+            raise
         except requests.RequestException as exc:
             if attempt < retries:
-                time.sleep(0.5 * (attempt + 1))
+                _sleep_interruptible(0.5 * (attempt + 1), cancel_check)
                 continue
             raise ValidationError(f"Cannot download {url}: {exc}") from exc
     raise ValidationError(f"Cannot download {url}")
+
+
+def _sleep_interruptible(seconds: float, cancel_check: Optional[Callable[[], bool]]) -> None:
+    """Sleep up to ``seconds``, waking early if cancellation is requested."""
+    if cancel_check is None:
+        time.sleep(seconds)
+        return
+    deadline = time.monotonic() + seconds
+    while True:
+        if cancel_check():
+            raise BatchCancelled("The task was cancelled.")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return
+        time.sleep(min(remaining, 0.05))
 
 
 def _existing_media(media: Any, stem: str) -> str:
@@ -141,6 +164,7 @@ def run_add_audio(
     *,
     col: Any,
     progress: Optional[ProgressCallback] = None,
+    cancel_check: Optional[Callable[[], bool]] = None,
     session: Optional[requests.Session] = None,
 ) -> BatchResult:
     """Download and attach pronunciations for notes matching a tag.
@@ -176,11 +200,18 @@ def run_add_audio(
     undo = UndoSession(col, "Batch Add Audio")
     try:
         for index, note_id in enumerate(note_ids):
+            if cancel_check is not None and cancel_check():
+                result.cancelled = True
+                break
             if progress is not None and not progress(index, len(note_ids), ""):
                 result.cancelled = True
                 break
             if index and options.sleep_ms:
-                time.sleep(options.sleep_ms / 1000)
+                try:
+                    _sleep_interruptible(options.sleep_ms / 1000, cancel_check)
+                except BatchCancelled:
+                    result.cancelled = True
+                    break
 
             label = f"note {note_id}"
             try:
@@ -199,7 +230,9 @@ def run_add_audio(
                 filename = _existing_media(col.media, stem)
                 if not filename:
                     url = build_audio_url(options.api, raw_word, options.sound_type)
-                    content, ext = _download_audio(session, url)
+                    content, ext = _download_audio(
+                        session, url, cancel_check=cancel_check
+                    )
                     filename = stem + ext
                     stored = col.media.write_data(filename, content)
                     if stored and stored != filename:
@@ -209,6 +242,9 @@ def run_add_audio(
                     continue
                 undo.save(note)
                 result.updated += 1
+            except BatchCancelled:
+                result.cancelled = True
+                break
             except Exception as exc:
                 result.skipped += 1
                 result.failed.append(f"{label}: {exc}")

@@ -12,13 +12,17 @@ keeps the changes already made as a single undo step.
 
 from __future__ import annotations
 
+import inspect
 import threading
+import time
 from typing import Any, Callable
 
 from .anki_compat import empty_changes
 from .logic import BatchResult
 
 TaskFunc = Callable[..., BatchResult]
+
+PROGRESS_INTERVAL = 0.15
 
 
 class TaskRunner:
@@ -35,6 +39,11 @@ class TaskRunner:
         self.kwargs = dict(kwargs)
         self._cancel = threading.Event()
         self._timer: Any = None
+        self._last_progress = 0.0
+
+    @property
+    def cancel_event(self) -> threading.Event:
+        return self._cancel
 
     # -- cancellation polling on the main thread ---------------------------
     def _poll_cancel(self) -> None:
@@ -81,6 +90,12 @@ class TaskRunner:
 
         if self._cancel.is_set():
             return False
+
+        now = time.monotonic()
+        if self._last_progress and now - self._last_progress < PROGRESS_INTERVAL:
+            return True
+        self._last_progress = now
+
         text = f"{self.label}: {done}/{total}"
         if item:
             text += f" - {item}"
@@ -104,6 +119,12 @@ class TaskRunner:
         kwargs = dict(self.kwargs)
         kwargs["col"] = col
         kwargs["progress"] = self._progress
+        try:
+            params = inspect.signature(self.func).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "cancel_check" in params:
+            kwargs["cancel_check"] = self._cancel.is_set
         result = self.func(**kwargs)
         if result.changes is None:
             try:

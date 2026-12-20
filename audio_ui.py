@@ -14,9 +14,10 @@ from aqt.qt import (
 
 from . import audio_function
 from .dialogs import (
+    BatchDialog,
     choose_from_list,
     field_items,
-    present_dialog,
+    open_dialog,
     show_error,
     show_result,
     tag_items,
@@ -25,12 +26,11 @@ from .logic import DEFAULT_PREFIX, BatchEditError
 from .task_runner import TaskRunner
 
 
-class MainWindow(QDialog):
+class MainWindow(BatchDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setWindowTitle("Batch Add Audio")
         self.setMinimumWidth(560)
-        self._runner = None
 
         self.select_tag_edit = QLineEdit(self)
         self.select_tag_edit.setPlaceholderText("Tag to look for (required)")
@@ -150,18 +150,18 @@ class MainWindow(QDialog):
             },
         )
         self._runner = runner
-        self._start_btn.setEnabled(False)
+        self.set_running(True)
 
         def on_done(result) -> None:
             if self._runner is runner:
                 self._runner = None
-            self._start_btn.setEnabled(True)
+            self.set_running(False)
             show_result(self, result, "Updated notes")
 
         def on_error(exc: Exception) -> None:
             if self._runner is runner:
                 self._runner = None
-            self._start_btn.setEnabled(True)
+            self.set_running(False)
             if isinstance(exc, BatchEditError):
                 show_error(self, "Wrong!", str(exc))
             else:
@@ -171,7 +171,4 @@ class MainWindow(QDialog):
 
 
 def audio_start() -> None:
-    from aqt import mw
-
-    dialog = MainWindow(mw.app.activeWindow() or mw)
-    present_dialog(dialog)
+    open_dialog(MainWindow)
