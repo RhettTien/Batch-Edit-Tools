@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+    branches: [main, dev]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.9", "3.11"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          if [ -f requirements-dev.txt ]; then python -m pip install -r requirements-dev.txt; fi
+
+      - name: Byte-compile
+        run: python -m compileall -q __init__.py anki_compat.py audio_function.py audio_ui.py dialogs.py i18n.py logic.py tag_function.py tag_ui.py task_runner.py text_function.py text_ui.py scripts xlrd_local
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate manifest and build add-on
+        run: python scripts/build_addon.py
+
+      - name: Upload add-on artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Batch-Edit-Tools-py${{ matrix.python-version }}
+          path: dist/*.ankiaddon
