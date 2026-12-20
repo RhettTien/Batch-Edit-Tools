@@ -8,7 +8,9 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    # Pin the runner: ubuntu-latest moved to 26.04, which has no Python 3.9
+    # build in actions/python-versions yet. 24.04 provides 3.9 and 3.11.
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
