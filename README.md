@@ -10,6 +10,25 @@ add audio pronunciations to Anki notes.
 > from Anki's undo menu. The interface follows Anki's UI language (English or
 > Simplified Chinese).
 
+## Screenshots (earlier UI)
+
+> These screenshots are from an earlier version. The layout and several labels
+> have changed; the **All** and **SaveFolder** buttons shown below were
+> removed, and clearing a field is now a checkbox. Use them only as a rough
+> reference.
+
+![Batch Edit Tools dialogs](screenshot/white.png)
+
+![Batch Edit Tools dialogs in dark mode](screenshot/black.png)
+
+![Browser menu entry](screenshot/start.png)
+
+![Batch Add Tag dialog](screenshot/tag_01.png)
+
+![Batch Replace Text dialog](screenshot/text_01.png)
+
+![Batch Add Audio dialog](screenshot/audio_01.png)
+
 ## Features
 
 ### Batch Add Tag
