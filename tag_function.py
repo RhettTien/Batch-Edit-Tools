@@ -142,21 +142,3 @@ def run_add_tags(
     finally:
         result.changes = undo.finish()
     return result
-
-
-def add_tag(
-    select_tag_value: str,
-    add_tag_value: str,
-    field_name_value: str,
-    file_path_value: str,
-) -> BatchResult:
-    """Compatibility wrapper using ``aqt.mw.col`` (blocking, main thread)."""
-    from aqt import mw
-
-    return run_add_tags(
-        select_tag_value,
-        add_tag_value,
-        field_name_value,
-        file_path_value,
-        col=mw.col,
-    )

@@ -15,7 +15,7 @@ from __future__ import annotations
 import inspect
 import threading
 import time
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from .anki_compat import empty_changes
 from .logic import BatchResult
@@ -207,8 +207,16 @@ def run_batch_task(
     *,
     on_done: Callable[[BatchResult], None],
     on_error: Callable[[Exception], None],
+    on_created: Optional[Callable[["TaskRunner"], None]] = None,
 ) -> TaskRunner:
-    """Start a background task; returns the runner (keep a reference)."""
+    """Start a background task; returns the runner (keep a reference).
+
+    ``on_created`` runs after the runner is constructed but before the task
+    starts, so callers can store the reference (for example to block closing
+    the dialog) even when the task fails synchronously.
+    """
     runner = TaskRunner(parent, label, func, kwargs)
+    if on_created is not None:
+        on_created(runner)
     runner.start(on_done, on_error)
     return runner

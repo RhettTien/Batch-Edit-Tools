@@ -381,5 +381,35 @@ class AudioBatchTests(unittest.TestCase):
         self.assertEqual(col.undo_entries, ["Batch Add Audio"])
 
 
+class TaskRunnerEntryTests(unittest.TestCase):
+    def test_run_batch_task_registers_before_start_and_returns_runner(self) -> None:
+        from bet_addon import task_runner
+
+        events = []
+
+        class FakeRunner:
+            def __init__(self, parent, label, func, kwargs) -> None:
+                events.append("init")
+
+            def start(self, on_done, on_error) -> None:
+                events.append("start")
+                on_error(RuntimeError("boom"))
+
+        original = task_runner.TaskRunner
+        task_runner.TaskRunner = FakeRunner
+        self.addCleanup(setattr, task_runner, "TaskRunner", original)
+        runner = task_runner.run_batch_task(
+            None,
+            "label",
+            lambda: None,
+            {},
+            on_done=lambda result: events.append("done"),
+            on_error=lambda exc: events.append("error"),
+            on_created=lambda created: events.append("created"),
+        )
+        self.assertIsInstance(runner, FakeRunner)
+        self.assertEqual(events, ["init", "created", "start", "error"])
+
+
 if __name__ == "__main__":
     unittest.main()

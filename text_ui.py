@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from aqt.qt import (
     QCheckBox,
-    QDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -27,7 +26,7 @@ from .dialogs import (
     tr,
 )
 from .logic import BatchEditError
-from .task_runner import TaskRunner
+from .task_runner import run_batch_task
 
 
 class MainWindow(BatchDialog):
@@ -145,7 +144,27 @@ class MainWindow(BatchDialog):
         if choice != QMessageBox.StandardButton.Yes:
             return
 
-        runner = TaskRunner(
+        def on_done(result) -> None:
+            self._runner = None
+            self.set_running(False)
+            show_result(self, result, tr("common.updated_notes"))
+
+        def on_error(exc: Exception) -> None:
+            self._runner = None
+            self.set_running(False)
+            if isinstance(exc, BatchEditError):
+                show_error(self, tr("dialog.wrong_title"), str(exc))
+            else:
+                show_error(
+                    self, tr("dialog.error_title"),
+                    tr("dialog.unexpected_error", error=exc),
+                )
+
+        def remember(runner) -> None:
+            self._runner = runner
+            self.set_running(True)
+
+        run_batch_task(
             self,
             tr("text.window_title"),
             text_function.run_replace_text,
@@ -157,29 +176,10 @@ class MainWindow(BatchDialog):
                 "replace_content_value": self.new_content_text.toPlainText(),
                 "clear": clear,
             },
+            on_done=on_done,
+            on_error=on_error,
+            on_created=remember,
         )
-        self._runner = runner
-        self.set_running(True)
-
-        def on_done(result) -> None:
-            if self._runner is runner:
-                self._runner = None
-            self.set_running(False)
-            show_result(self, result, tr("common.updated_notes"))
-
-        def on_error(exc: Exception) -> None:
-            if self._runner is runner:
-                self._runner = None
-            self.set_running(False)
-            if isinstance(exc, BatchEditError):
-                show_error(self, tr("dialog.wrong_title"), str(exc))
-            else:
-                show_error(
-                    self, tr("dialog.error_title"),
-                    tr("dialog.unexpected_error", error=exc),
-                )
-
-        runner.start(on_done, on_error)
 
 
 def text_start() -> None:

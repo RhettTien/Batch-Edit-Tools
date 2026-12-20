@@ -80,26 +80,3 @@ def run_replace_text(
     finally:
         result.changes = undo.finish()
     return result
-
-
-def replace_text(
-    is_html: bool,
-    select_tag_value: str,
-    field_name_value: str,
-    was_replace_content_value: str,
-    replace_content_value: str,
-    *,
-    clear: bool = False,
-) -> BatchResult:
-    """Compatibility wrapper using ``aqt.mw.col`` (blocking, main thread)."""
-    from aqt import mw
-
-    return run_replace_text(
-        is_html,
-        select_tag_value,
-        field_name_value,
-        was_replace_content_value,
-        replace_content_value,
-        col=mw.col,
-        clear=clear,
-    )

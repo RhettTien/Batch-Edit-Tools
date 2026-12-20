@@ -48,7 +48,7 @@
 - 工具窗口与本地化：UI 所有文案根据 Anki 主程序语言自动切换中文/英文（此前全部硬编码英文，错误信息也散落在各层）。[已完成：新增 `i18n.py`，错误改为 key + 参数，按 `defaultLang` 判断]
 - 评估并更新内置 `xlrd_local`（版本 1.2.0，含 Python 2 兼容代码，体量大且属于旧解析器）。[已完成方案 C：保留 `xlrd_local` 并做最小影响优化——修复 Python 3.11 XML 迭代兼容、改用 `defusedxml.ElementTree`、with 管理 zip 流并自动关闭、释放工作簿资源；不引入 openpyxl]
 - 补充 `manifest.json` 并验证新版 Anki 兼容性（仅声明测试到 Anki 23.10.1，直接依赖 `aqt.browser.browser.Browser`）。[已完成：已新增 manifest，入口改为兼容读取；最低版本声明仍待确认]
-- 补充自动化测试（当前至少覆盖词表解析、字段匹配替换、文件名校验和计数逻辑）。[部分完成：已有 43 个单元测试覆盖纯逻辑、假集合、本地化和打包校验；`UndoSession` 异常、`TaskRunner`、UI 校验、`.xls` 样本仍缺]
+- 补充自动化测试（当前至少覆盖词表解析、字段匹配替换、文件名校验和计数逻辑）。[部分完成：已有 47 个单元测试覆盖纯逻辑、假集合、本地化和打包校验；`UndoSession` 异常、`TaskRunner` 主线程回调、UI 校验、`.xls` 样本仍缺]
 - 补充打包脚本与依赖说明（无构建 `.ankiaddon` 的脚本、无 `requirements.txt`）。[已完成：含 manifest 必填字段/类型校验、归档内容校验和单元测试]
 
 ## 低优先级：体验与细节
@@ -60,6 +60,7 @@
 - 用显式操作模式替代 `totally-all-content` 魔法字符串（用户若想替换该字面文本会产生冲突）。[已完成：改为“Clear the whole field”独立勾选项]
 - 收窄裸 `except:`（会吞掉 `KeyboardInterrupt` 等异常）。[部分完成：新逻辑已收窄；`xlrd_local/` 内原样保留]
 - 清理 Qt 导入来源与代码风格（部分控件从 PyQt 直接导入、部分从 `aqt` 导入，来源不统一；存在未使用变量和无意义注释）。[已完成：统一从 `aqt.qt` 导入]
+- 清理重构后遗留的内部冗余（`run_batch_task` 无人调用、旧版同步公开函数 `add_tag` / `replace_text` / `add_audio` 无调用者，以及 `QDialog`、`List`、`validate_audio_url`、`tempfile` 等未使用导入）。[已完成：UI 统一经 `run_batch_task` 启动任务，删除三个同步兼容包装和未使用导入；版本升至 2.1.1]
 - README 与实际行为同步（`All` 按钮、`totally-all-content`、手动媒体目录等描述已过期）。[已完成]
 - 截图更新为当前界面（`screenshot/` 仍是旧界面）。[未处理]
 

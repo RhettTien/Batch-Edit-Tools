@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Optional, Tuple
 
 import requests
 
@@ -28,7 +28,6 @@ from .logic import (
     parse_media_response,
     tag_search,
     validate_audio_template,
-    validate_audio_url,
     validate_sleep_ms,
     validate_sound_type,
 )
@@ -256,32 +255,3 @@ def run_add_audio(
             if own_session:
                 session.close()
     return result
-
-
-def add_audio(
-    select_tag_value: str,
-    find_word_name_value: str,
-    save_field_name_value: str,
-    prefix_name: str,
-    emit_sound_type: str,
-    audio_API: str,
-    sleep_time: object,
-    folder_path: str = "",
-) -> BatchResult:
-    """Compatibility wrapper using ``aqt.mw.col`` (blocking, main thread).
-
-    ``folder_path`` is accepted for backward compatibility and ignored; files
-    are always stored in Anki's media folder through the media manager.
-    """
-    from aqt import mw
-
-    return run_add_audio(
-        select_tag_value,
-        find_word_name_value,
-        save_field_name_value,
-        prefix_name,
-        emit_sound_type,
-        audio_API,
-        sleep_time,
-        col=mw.col,
-    )

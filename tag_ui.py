@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 from aqt.qt import (
-    QDialog,
     QFileDialog,
     QFormLayout,
     QHBoxLayout,
@@ -27,7 +26,7 @@ from .dialogs import (
     tr,
 )
 from .logic import BatchEditError
-from .task_runner import TaskRunner
+from .task_runner import run_batch_task
 
 
 class MainWindow(BatchDialog):
@@ -122,29 +121,14 @@ class MainWindow(BatchDialog):
     def _start(self) -> None:
         if self._runner is not None:
             return
-        runner = TaskRunner(
-            self,
-            tr("tag.window_title"),
-            tag_function.run_add_tags,
-            {
-                "select_tag_value": self.select_tag_edit.text(),
-                "add_tag_value": self.add_tag_edit.text(),
-                "field_name_value": self.field_name_edit.text(),
-                "file_path_value": self._file_path,
-            },
-        )
-        self._runner = runner
-        self.set_running(True)
 
         def on_done(result) -> None:
-            if self._runner is runner:
-                self._runner = None
+            self._runner = None
             self.set_running(False)
             show_result(self, result, tr("common.updated_notes"))
 
         def on_error(exc: Exception) -> None:
-            if self._runner is runner:
-                self._runner = None
+            self._runner = None
             self.set_running(False)
             if isinstance(exc, BatchEditError):
                 show_error(self, tr("dialog.wrong_title"), str(exc))
@@ -154,7 +138,24 @@ class MainWindow(BatchDialog):
                     tr("dialog.unexpected_error", error=exc),
                 )
 
-        runner.start(on_done, on_error)
+        def remember(runner) -> None:
+            self._runner = runner
+            self.set_running(True)
+
+        run_batch_task(
+            self,
+            tr("tag.window_title"),
+            tag_function.run_add_tags,
+            {
+                "select_tag_value": self.select_tag_edit.text(),
+                "add_tag_value": self.add_tag_edit.text(),
+                "field_name_value": self.field_name_edit.text(),
+                "file_path_value": self._file_path,
+            },
+            on_done=on_done,
+            on_error=on_error,
+            on_created=remember,
+        )
 
 
 def tag_start() -> None:
