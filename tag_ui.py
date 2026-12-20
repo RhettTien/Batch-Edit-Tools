@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from aqt.qt import (
     QDialog,
     QFileDialog,
@@ -22,6 +24,7 @@ from .dialogs import (
     show_error,
     show_result,
     tag_items,
+    tr,
 )
 from .logic import BatchEditError
 from .task_runner import TaskRunner
@@ -30,54 +33,49 @@ from .task_runner import TaskRunner
 class MainWindow(BatchDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Batch Add Tag")
+        self.setWindowTitle(tr("tag.window_title"))
         self.setMinimumWidth(520)
         self._file_path = ""
 
         self.select_tag_edit = QLineEdit(self)
-        self.select_tag_edit.setPlaceholderText("Tag to look for (optional)")
-        self._select_tag_btn = QPushButton("Select Tag", self)
+        self.select_tag_edit.setPlaceholderText(tr("tag.ph_look_tag_optional"))
+        self._select_tag_btn = QPushButton(tr("button.select_tag"), self)
         self._select_tag_btn.clicked.connect(self._pick_tag)
 
         self.field_name_edit = QLineEdit(self)
-        self.field_name_edit.setPlaceholderText("Field name to check")
-        self._select_field_btn = QPushButton("Select Field", self)
+        self.field_name_edit.setPlaceholderText(tr("tag.ph_check_field"))
+        self._select_field_btn = QPushButton(tr("button.select_field"), self)
         self._select_field_btn.clicked.connect(self._pick_field)
 
-        self.file_label = QLabel("Only .txt .xls .xlsx", self)
-        self._select_file_btn = QPushButton("Select File", self)
+        self.file_label = QLabel(tr("tag.file_only_formats"), self)
+        self._select_file_btn = QPushButton(tr("button.select_file"), self)
         self._select_file_btn.clicked.connect(self._pick_file)
 
         self.add_tag_edit = QLineEdit(self)
-        self.add_tag_edit.setPlaceholderText("Tag to add")
+        self.add_tag_edit.setPlaceholderText(tr("tag.ph_add_tag"))
         self.add_tag_edit.setMaxLength(200)
 
         form = QFormLayout()
         row_tag = QHBoxLayout()
         row_tag.addWidget(self.select_tag_edit, 1)
         row_tag.addWidget(self._select_tag_btn)
-        form.addRow("Select Tag:", row_tag)
+        form.addRow(tr("label.select_tag"), row_tag)
 
         row_field = QHBoxLayout()
         row_field.addWidget(self.field_name_edit, 1)
         row_field.addWidget(self._select_field_btn)
-        form.addRow("Field Name:", row_field)
+        form.addRow(tr("label.field_name"), row_field)
 
         row_file = QHBoxLayout()
         row_file.addWidget(self.file_label, 1)
         row_file.addWidget(self._select_file_btn)
-        form.addRow("File Name:", row_file)
+        form.addRow(tr("label.file_name"), row_file)
 
-        form.addRow("Tag to Add:", self.add_tag_edit)
+        form.addRow(tr("label.tag_to_add"), self.add_tag_edit)
 
-        self._start_btn = QPushButton("Batch Add Tags", self)
+        self._start_btn = QPushButton(tr("tag.btn_start"), self)
         self._start_btn.clicked.connect(self._start)
-        help_label = QLabel(
-            "If you have any question, click here: "
-            "<a href='https://github.com/RhettTien/Batch-Edit-Tools'>GitHub</a> "
-            "<a href='https://ankiweb.net/shared/info/1609139780'>AnkiWeb</a>",
-            self,
-        )
+        help_label = QLabel(tr("common.help_html"), self)
         help_label.setOpenExternalLinks(True)
 
         layout = QVBoxLayout(self)
@@ -89,8 +87,8 @@ class MainWindow(BatchDialog):
         from aqt import mw
 
         chosen = choose_from_list(
-            self, "Tags", "Select a tag", tag_items(mw), editable=True,
-            placeholder="Tag to look for (optional)",
+            self, tr("picker.tags_title"), tr("picker.select_tag_label"), tag_items(mw),
+            editable=True, placeholder=tr("tag.ph_look_tag_optional"),
         )
         if chosen is not None:
             self.select_tag_edit.setText(chosen)
@@ -100,20 +98,18 @@ class MainWindow(BatchDialog):
 
         fields = field_items(mw, self.select_tag_edit.text().strip())
         chosen = choose_from_list(
-            self, "Fields", "Select a field", fields, editable=True,
-            placeholder="Field name",
+            self, tr("picker.fields_title"), tr("picker.select_field_label"), fields,
+            editable=True, placeholder=tr("picker.field_placeholder"),
         )
         if chosen is not None:
             self.field_name_edit.setText(chosen)
 
     def _pick_file(self) -> None:
-        from pathlib import Path
-
         path, _ = QFileDialog.getOpenFileName(
             self,
-            "Select a word list file",
+            tr("tag.file_dialog_title"),
             str(Path.home()),
-            "Word lists (*.txt *.xls *.xlsx);;All files (*)",
+            tr("tag.file_filter"),
         )
         if not path:
             return
@@ -128,7 +124,7 @@ class MainWindow(BatchDialog):
             return
         runner = TaskRunner(
             self,
-            "Batch Add Tags",
+            tr("tag.window_title"),
             tag_function.run_add_tags,
             {
                 "select_tag_value": self.select_tag_edit.text(),
@@ -144,16 +140,19 @@ class MainWindow(BatchDialog):
             if self._runner is runner:
                 self._runner = None
             self.set_running(False)
-            show_result(self, result, "Updated notes")
+            show_result(self, result, tr("common.updated_notes"))
 
         def on_error(exc: Exception) -> None:
             if self._runner is runner:
                 self._runner = None
             self.set_running(False)
             if isinstance(exc, BatchEditError):
-                show_error(self, "Wrong!", str(exc))
+                show_error(self, tr("dialog.wrong_title"), str(exc))
             else:
-                show_error(self, "Error", f"Unexpected error: {exc}")
+                show_error(
+                    self, tr("dialog.error_title"),
+                    tr("dialog.unexpected_error", error=exc),
+                )
 
         runner.start(on_done, on_error)
 

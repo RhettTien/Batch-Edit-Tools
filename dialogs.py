@@ -14,6 +14,11 @@ from aqt.qt import (
 )
 
 from .logic import BatchResult
+from . import i18n
+
+
+def tr(key: str, **kwargs: Any) -> str:
+    return i18n.tr(key, **kwargs)
 
 
 def choose_from_list(
@@ -44,6 +49,12 @@ def choose_from_list(
         QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
         parent=dialog,
     )
+    ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
+    cancel_button = buttons.button(QDialogButtonBox.StandardButton.Cancel)
+    if ok_button is not None:
+        ok_button.setText(tr("common.ok"))
+    if cancel_button is not None:
+        cancel_button.setText(tr("common.cancel"))
     buttons.accepted.connect(dialog.accept)
     buttons.rejected.connect(dialog.reject)
     layout.addWidget(buttons)
@@ -57,7 +68,7 @@ def show_error(parent: Any, title: str, message: str) -> None:
 
 
 def show_result(parent: Any, result: BatchResult, action: str) -> None:
-    QMessageBox.information(parent, "Result", result.format_message(action))
+    QMessageBox.information(parent, tr("dialog.result_title"), result.format_message(action))
 
 
 def tag_items(mw: Any) -> List[str]:
@@ -103,9 +114,8 @@ class BatchDialog(QDialog):
         if self._runner is not None:
             QMessageBox.information(
                 self,
-                "Task running",
-                "A batch task is still running.\n"
-                "Wait for it to finish or cancel it from Anki's progress window.",
+                tr("dialog.task_running_title"),
+                tr("dialog.task_running_message"),
             )
             event.ignore()
             return
@@ -116,9 +126,8 @@ class BatchDialog(QDialog):
         if self._runner is not None:
             QMessageBox.information(
                 self,
-                "Task running",
-                "A batch task is still running.\n"
-                "Wait for it to finish or cancel it from Anki's progress window.",
+                tr("dialog.task_running_title"),
+                tr("dialog.task_running_message"),
             )
             return
         super().reject()

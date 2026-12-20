@@ -15,6 +15,11 @@ from pathlib import Path
 from typing import Iterable, List, Sequence, Tuple
 from urllib.parse import quote, urlparse
 
+try:
+    from .i18n import tr
+except ImportError:  # allow ``import logic`` as a top-level test module
+    from i18n import tr
+
 WORD_LIST_SUFFIXES = (".txt", ".xls", ".xlsx")
 
 DEFAULT_PREFIX = "ODH_youdao_encn_"
@@ -33,7 +38,21 @@ class BatchEditError(Exception):
 
 
 class ValidationError(BatchEditError):
-    """User input or file content failed validation."""
+    """User input or file content failed validation.
+
+    Can carry an i18n key and parameters so the message is rendered in the
+    current UI language when displayed; plain messages are kept as-is.
+    """
+
+    def __init__(self, message: str = "", *, key: Optional[str] = None, **params: Any) -> None:
+        self.key = key
+        self.params = params
+        super().__init__(message)
+
+    def __str__(self) -> str:
+        if self.key:
+            return tr(self.key, **self.params)
+        return self.args[0] if self.args else ""
 
 
 class BatchCancelled(BatchEditError):
@@ -51,15 +70,17 @@ class BatchResult:
     failed: List[str] = field(default_factory=list)
     changes: object = field(default=None, repr=False)
 
-    def format_message(self, action: str = "Updated notes") -> str:
-        lines = [f"{action}: {self.updated}"]
+    def format_message(self, action: Optional[str] = None) -> str:
+        if action is None:
+            action = tr("common.updated_notes")
+        lines = [tr("result.updated", action=action, updated=self.updated)]
         if self.skipped:
-            lines.append(f"Skipped notes: {self.skipped}")
+            lines.append(tr("result.skipped", count=self.skipped))
         if self.failed:
-            lines.append(f"Failed: {len(self.failed)}")
+            lines.append(tr("result.failed", count=len(self.failed)))
             lines.append(summarize_failures(self.failed))
         if self.cancelled:
-            lines.append("The task was cancelled; completed changes were kept.")
+            lines.append(tr("result.cancelled"))
         return "\r\n".join(lines)
 
 
@@ -67,12 +88,10 @@ def normalize_word_list_path(path: str) -> str:
     """Return a validated word-list path with a case-insensitive suffix check."""
     path = (path or "").strip().strip('"')
     if not path:
-        raise ValidationError("Please select a word list file.")
+        raise ValidationError(key="error.word_list_required")
     suffix = Path(path).suffix.lower()
     if suffix not in WORD_LIST_SUFFIXES:
-        raise ValidationError(
-            "Unsupported file format: only .txt, .xls and .xlsx are supported."
-        )
+        raise ValidationError(key="error.word_list_format")
     return path
 
 
@@ -184,7 +203,7 @@ def field_search(field_name: str, text: str) -> str:
     """Build an Anki ``Field:value`` search expression."""
     field_name = (field_name or "").strip()
     if not field_name:
-        raise ValidationError("Field name cannot be empty.")
+        raise ValidationError(key="error.field_empty")
     if is_plain_identifier(field_name):
         return field_name + ":" + escape_search_term(text)
     # Field names with spaces or parser characters cannot be used as an
@@ -199,7 +218,7 @@ def tag_search(tag: str) -> str:
     """Build an Anki ``tag:`` search expression."""
     tag = (tag or "").strip()
     if not tag:
-        raise ValidationError("Tag cannot be empty.")
+        raise ValidationError(key="error.tag_empty")
     return "tag:" + escape_search_term(tag)
 
 
@@ -221,7 +240,7 @@ def compute_replacement(
     if clear:
         return "", content != ""
     if old_text == "":
-        raise ValidationError("Enter the text you want to replace.")
+        raise ValidationError(key="error.old_text_empty")
     if old_text not in content:
         return content, False
     if is_html:
@@ -300,7 +319,7 @@ def validate_audio_url(url: str) -> str:
     url = (url or "").strip() or DEFAULT_AUDIO_API
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
-        raise ValidationError("Audio API must be an http(s) URL.")
+        raise ValidationError(key="error.audio_url_invalid")
     return url
 
 
@@ -319,18 +338,14 @@ def validate_audio_template(api_base: str) -> str:
     try:
         parsed = list(formatter.parse(api))
     except ValueError as exc:
-        raise ValidationError(f"Audio API template is malformed: {exc}") from exc
+        raise ValidationError(key="error.audio_template_malformed", error=exc) from exc
     for _literal, field_name, format_spec, conversion in parsed:
         if field_name is None:
             continue
         if field_name not in ("word", "type"):
-            raise ValidationError(
-                "Audio API template only supports {word} and {type} placeholders."
-            )
+            raise ValidationError(key="error.audio_template_placeholders")
         if format_spec or conversion:
-            raise ValidationError(
-                "Audio API template placeholders cannot use format specs or conversions."
-            )
+            raise ValidationError(key="error.audio_template_format_spec")
     return api
 
 
@@ -340,7 +355,7 @@ def validate_sound_type(sound_type: str) -> str:
     if sound_type == "":
         return DEFAULT_SOUND_TYPE
     if len(sound_type) > 10 or not re.fullmatch(r"[A-Za-z0-9_-]+", sound_type):
-        raise ValidationError("Sound type must be a short value such as 0 or 1.")
+        raise ValidationError(key="error.sound_type")
     return sound_type
 
 
@@ -355,9 +370,9 @@ def validate_sleep_ms(value: object) -> int:
     try:
         sleep_ms = int(value)
     except (TypeError, ValueError):
-        raise ValidationError("The sleep time must be a number of milliseconds.")
+        raise ValidationError(key="error.sleep_number")
     if sleep_ms < 0:
-        raise ValidationError("Sleep time cannot be negative.")
+        raise ValidationError(key="error.sleep_negative")
     return sleep_ms
 
 
@@ -382,12 +397,10 @@ def parse_media_response(
     content types.
     """
     if not content:
-        raise ValidationError(f"Empty response from {url}")
+        raise ValidationError(key="error.empty_response", url=url)
     ctype = (content_type or "").lower().split(";")[0].strip()
     if _is_text_like(content, ctype):
-        raise ValidationError(
-            f"Expected audio but received {ctype or 'text'} from {url}"
-        )
+        raise ValidationError(key="error.expected_audio", type=ctype or "text", url=url)
     if content[:3] == b"ID3":
         return ".mp3"
     if len(content) >= 2 and content[0] == 0xFF and content[1] in (
@@ -416,7 +429,7 @@ def parse_media_response(
         if "mp4" in ctype or "m4a" in ctype:
             return ".m4a"
         return ".mp3"
-    raise ValidationError(f"Response from {url} does not look like an audio file.")
+    raise ValidationError(key="error.not_audio", url=url)
 
 
 def is_plausible_word(word: str) -> bool:

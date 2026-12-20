@@ -13,6 +13,7 @@ from typing import Any, Callable, List, Optional, Tuple
 import requests
 
 from .anki_compat import UndoSession
+from .i18n import tr
 from .logic import (
     AUDIO_EXTENSIONS,
     BatchCancelled,
@@ -65,9 +66,9 @@ class AudioOptions:
         find_field = (find_field or "").strip()
         save_field = (save_field or "").strip()
         if not find_field:
-            raise ValidationError("The Field to read words from cannot be empty.")
+            raise ValidationError(key="error.read_field_empty")
         if not save_field:
-            raise ValidationError("Please select the field to write audio into.")
+            raise ValidationError(key="error.write_field_empty")
         prefix = (prefix or "").strip() or DEFAULT_PREFIX
         return cls(
             find_field=find_field,
@@ -90,16 +91,16 @@ def _download_audio(
     """Return ``(content, extension)``; retry transient network errors."""
     for attempt in range(retries + 1):
         if cancel_check is not None and cancel_check():
-            raise BatchCancelled("The task was cancelled.")
+            raise BatchCancelled(tr("error.cancelled"))
         try:
             response = session.get(
                 url, timeout=timeout, headers={"User-Agent": USER_AGENT}
             )
             if cancel_check is not None and cancel_check():
-                raise BatchCancelled("The task was cancelled.")
+                raise BatchCancelled(tr("error.cancelled"))
             if response.status_code != 200:
                 raise ValidationError(
-                    f"HTTP {response.status_code} while downloading {url}"
+                    key="error.http_status", status=response.status_code, url=url
                 )
             content_type = response.headers.get("Content-Type", "")
             ext = parse_media_response(response.content, content_type, url)
@@ -110,8 +111,8 @@ def _download_audio(
             if attempt < retries:
                 _sleep_interruptible(0.5 * (attempt + 1), cancel_check)
                 continue
-            raise ValidationError(f"Cannot download {url}: {exc}") from exc
-    raise ValidationError(f"Cannot download {url}")
+            raise ValidationError(key="error.download_failed", url=url, error=exc) from exc
+    raise ValidationError(key="error.download_failed_short", url=url)
 
 
 def _sleep_interruptible(seconds: float, cancel_check: Optional[Callable[[], bool]]) -> None:
@@ -122,7 +123,7 @@ def _sleep_interruptible(seconds: float, cancel_check: Optional[Callable[[], boo
     deadline = time.monotonic() + seconds
     while True:
         if cancel_check():
-            raise BatchCancelled("The task was cancelled.")
+            raise BatchCancelled(tr("error.cancelled"))
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             return
@@ -180,7 +181,7 @@ def run_add_audio(
     """
     tag = (select_tag_value or "").strip()
     if not tag:
-        raise ValidationError("Tag Name cannot be empty.")
+        raise ValidationError(key="error.tag_empty")
     options = AudioOptions.validated(
         find_field=find_field_name,
         save_field=save_field_name,
@@ -197,7 +198,7 @@ def run_add_audio(
 
     own_session = session is None
     session = session or requests.Session()
-    undo = UndoSession(col, "Batch Add Audio")
+    undo = UndoSession(col, tr("undo.add_audio"))
     try:
         for index, note_id in enumerate(note_ids):
             if cancel_check is not None and cancel_check():
@@ -213,18 +214,18 @@ def run_add_audio(
                     result.cancelled = True
                     break
 
-            label = f"note {note_id}"
+            label = tr("failure.label_note", nid=note_id)
             try:
                 note = col.get_note(note_id)
                 if options.find_field not in note:
-                    raise ValidationError(f"missing field {options.find_field}")
+                    raise ValidationError(key="error.missing_field", field=options.find_field)
                 if options.save_field not in note:
-                    raise ValidationError(f"missing field {options.save_field}")
+                    raise ValidationError(key="error.missing_field", field=options.save_field)
                 raw_word = (note[options.find_field] or "").strip()
                 if not raw_word:
-                    raise ValidationError("empty word field")
+                    raise ValidationError(key="error.empty_word_field")
                 if not is_plausible_word(raw_word):
-                    raise ValidationError(f"not a single word: {raw_word!r}")
+                    raise ValidationError(key="error.not_single_word", word=repr(raw_word))
                 label = raw_word
                 stem = build_audio_stem(raw_word, options.prefix, options.sound_type)
                 filename = _existing_media(col.media, stem)

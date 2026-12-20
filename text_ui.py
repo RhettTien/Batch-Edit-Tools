@@ -24,6 +24,7 @@ from .dialogs import (
     show_error,
     show_result,
     tag_items,
+    tr,
 )
 from .logic import BatchEditError
 from .task_runner import TaskRunner
@@ -32,64 +33,59 @@ from .task_runner import TaskRunner
 class MainWindow(BatchDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Batch Replace Text")
+        self.setWindowTitle(tr("text.window_title"))
         self.setMinimumWidth(560)
 
         self.select_tag_edit = QLineEdit(self)
-        self.select_tag_edit.setPlaceholderText("Tag to look for (required)")
-        self._select_tag_btn = QPushButton("Select Tag", self)
+        self.select_tag_edit.setPlaceholderText(tr("text.ph_look_tag_required"))
+        self._select_tag_btn = QPushButton(tr("button.select_tag"), self)
         self._select_tag_btn.clicked.connect(self._pick_tag)
 
         self.field_name_edit = QLineEdit(self)
-        self.field_name_edit.setPlaceholderText("Field name (required)")
-        self._select_field_btn = QPushButton("Select Field", self)
+        self.field_name_edit.setPlaceholderText(tr("text.ph_field_required"))
+        self._select_field_btn = QPushButton(tr("button.select_field"), self)
         self._select_field_btn.clicked.connect(self._pick_field)
 
         self.was_replaced_text = QPlainTextEdit(self)
-        self.was_replaced_text.setPlaceholderText("Text to replace")
-        self._clear_old_btn = QPushButton("Clear", self)
+        self.was_replaced_text.setPlaceholderText(tr("text.ph_old"))
+        self._clear_old_btn = QPushButton(tr("button.clear"), self)
         self._clear_old_btn.clicked.connect(lambda: self.was_replaced_text.clear())
 
         self.new_content_text = QPlainTextEdit(self)
-        self.new_content_text.setPlaceholderText("New content (HTML or text)")
-        self._clear_new_btn = QPushButton("Clear", self)
+        self.new_content_text.setPlaceholderText(tr("text.ph_new"))
+        self._clear_new_btn = QPushButton(tr("button.clear"), self)
         self._clear_new_btn.clicked.connect(lambda: self.new_content_text.clear())
 
-        self.is_html_checkbox = QCheckBox("Replace As HTML", self)
-        self.clear_field_checkbox = QCheckBox("Clear the whole field", self)
+        self.is_html_checkbox = QCheckBox(tr("text.chk_html"), self)
+        self.clear_field_checkbox = QCheckBox(tr("text.chk_clear"), self)
 
         form = QFormLayout()
         row_tag = QHBoxLayout()
         row_tag.addWidget(self.select_tag_edit, 1)
         row_tag.addWidget(self._select_tag_btn)
-        form.addRow("Select Tag:", row_tag)
+        form.addRow(tr("label.select_tag"), row_tag)
 
         row_field = QHBoxLayout()
         row_field.addWidget(self.field_name_edit, 1)
         row_field.addWidget(self._select_field_btn)
-        form.addRow("Field Name:", row_field)
+        form.addRow(tr("label.field_name"), row_field)
 
         row_old = QHBoxLayout()
         row_old.addWidget(self.was_replaced_text, 1)
         row_old.addWidget(self._clear_old_btn)
-        form.addRow("Was Replaced:", row_old)
+        form.addRow(tr("label.was_replaced"), row_old)
 
         row_new = QHBoxLayout()
         row_new.addWidget(self.new_content_text, 1)
         row_new.addWidget(self._clear_new_btn)
-        form.addRow("New Content:", row_new)
+        form.addRow(tr("label.new_content"), row_new)
 
         form.addRow(self.is_html_checkbox)
         form.addRow(self.clear_field_checkbox)
 
-        self._start_btn = QPushButton("Batch Replace", self)
+        self._start_btn = QPushButton(tr("text.btn_start"), self)
         self._start_btn.clicked.connect(self._start)
-        help_label = QLabel(
-            "If you have any question, click here: "
-            "<a href='https://github.com/RhettTien/Batch-Edit-Tools'>GitHub</a> "
-            "<a href='https://ankiweb.net/shared/info/1609139780'>AnkiWeb</a>",
-            self,
-        )
+        help_label = QLabel(tr("common.help_html"), self)
         help_label.setOpenExternalLinks(True)
 
         layout = QVBoxLayout(self)
@@ -100,7 +96,9 @@ class MainWindow(BatchDialog):
     def _pick_tag(self) -> None:
         from aqt import mw
 
-        chosen = choose_from_list(self, "Tags", "Select a tag", tag_items(mw))
+        chosen = choose_from_list(
+            self, tr("picker.tags_title"), tr("picker.select_tag_label"), tag_items(mw)
+        )
         if chosen is not None:
             self.select_tag_edit.setText(chosen)
 
@@ -108,9 +106,12 @@ class MainWindow(BatchDialog):
         from aqt import mw
 
         chosen = choose_from_list(
-            self, "Fields", "Select a field",
+            self,
+            tr("picker.fields_title"),
+            tr("picker.select_field_label"),
             field_items(mw, self.select_tag_edit.text().strip()),
-            editable=True, placeholder="Field name",
+            editable=True,
+            placeholder=tr("picker.field_placeholder"),
         )
         if chosen is not None:
             self.field_name_edit.setText(chosen)
@@ -123,27 +124,21 @@ class MainWindow(BatchDialog):
         old_text = self.was_replaced_text.toPlainText()
         clear = self.clear_field_checkbox.isChecked()
         if not tag:
-            show_error(self, "Warning", "Tag Name is required.")
+            show_error(self, tr("dialog.warning_title"), tr("warn.tag_required"))
             return
         if not field:
-            show_error(self, "Warning", "Field Name is required.")
+            show_error(self, tr("dialog.warning_title"), tr("warn.field_required"))
             return
         if not clear and old_text == "":
-            show_error(self, "Warning", "Enter the text you want to replace.")
+            show_error(self, tr("dialog.warning_title"), tr("warn.old_required"))
             return
         if clear:
-            prompt = (
-                f"Clear the whole '{field}' field for all notes tagged '{tag}'?\n"
-                "This modifies matching notes and can be undone from Anki's undo menu."
-            )
+            prompt = tr("text.confirm_clear", tag=tag, field=field)
         else:
-            prompt = (
-                f"Replace text in the '{field}' field of notes tagged '{tag}'?\n"
-                "This modifies matching notes and can be undone from Anki's undo menu."
-            )
+            prompt = tr("text.confirm_replace", tag=tag, field=field)
         choice = QMessageBox.question(
             self,
-            "Confirm",
+            tr("dialog.confirm_title"),
             prompt,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
@@ -152,7 +147,7 @@ class MainWindow(BatchDialog):
 
         runner = TaskRunner(
             self,
-            "Batch Replace Text",
+            tr("text.window_title"),
             text_function.run_replace_text,
             {
                 "is_html": self.is_html_checkbox.isChecked(),
@@ -170,16 +165,19 @@ class MainWindow(BatchDialog):
             if self._runner is runner:
                 self._runner = None
             self.set_running(False)
-            show_result(self, result, "Updated notes")
+            show_result(self, result, tr("common.updated_notes"))
 
         def on_error(exc: Exception) -> None:
             if self._runner is runner:
                 self._runner = None
             self.set_running(False)
             if isinstance(exc, BatchEditError):
-                show_error(self, "Wrong!", str(exc))
+                show_error(self, tr("dialog.wrong_title"), str(exc))
             else:
-                show_error(self, "Error", f"Unexpected error: {exc}")
+                show_error(
+                    self, tr("dialog.error_title"),
+                    tr("dialog.unexpected_error", error=exc),
+                )
 
         runner.start(on_done, on_error)
 

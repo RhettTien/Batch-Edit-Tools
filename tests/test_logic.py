@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import logic
+from i18n import _EN, _ZH, set_language, tr, refresh_language
 from logic import (
     BatchResult,
     ValidationError,
@@ -187,6 +188,47 @@ class BatchResultTests(unittest.TestCase):
         text = result.format_message("Updated notes")
         self.assertIn("Updated notes: 2", text)
         self.assertIn("Skipped notes: 1", text)
+
+
+class LocalizationTests(unittest.TestCase):
+    def tearDown(self) -> None:
+        set_language(None)
+
+    def test_tables_have_the_same_keys(self) -> None:
+        self.assertEqual(set(_EN), set(_ZH))
+
+    def test_language_switches_english_and_chinese(self) -> None:
+        set_language("en")
+        self.assertEqual(tr("menu.title"), "Batch Edit Tools")
+        set_language("zh_CN")
+        self.assertEqual(tr("menu.title"), "批量编辑工具")
+        self.assertIn("已更新", tr("result.updated", action="已更新的笔记", updated=2))
+
+    def test_chinese_locale_variants(self) -> None:
+        for lang in ("zh_CN", "zh_TW", "zh-CN", "zh"):
+            set_language(lang)
+            self.assertEqual(tr("menu.title"), "批量编辑工具")
+
+    def test_refresh_language_reads_profile_meta(self) -> None:
+        import types
+        import sys
+
+        class FakeMw:
+            pm = types.SimpleNamespace(meta={"defaultLang": "zh_CN"})
+
+        fake_aqt = types.ModuleType("aqt")
+        fake_aqt.mw = FakeMw()
+        old = sys.modules.get("aqt")
+        sys.modules["aqt"] = fake_aqt
+        try:
+            self.assertEqual(refresh_language(), "zh_CN")
+            self.assertEqual(tr("menu.title"), "批量编辑工具")
+        finally:
+            if old is None:
+                sys.modules.pop("aqt", None)
+            else:
+                sys.modules["aqt"] = old
+            set_language(None)
 
 
 if __name__ == "__main__":

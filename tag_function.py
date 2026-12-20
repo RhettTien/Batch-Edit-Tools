@@ -11,6 +11,7 @@ from typing import Any, Callable, List, Optional
 
 from . import xlrd_local
 from .anki_compat import UndoSession
+from .i18n import tr
 from .logic import (
     BatchResult,
     ValidationError,
@@ -35,16 +36,14 @@ def load_word_list(file_path: str) -> List[str]:
         try:
             data = Path(path).read_bytes()
         except OSError as exc:
-            raise ValidationError(f"Cannot read the word list file: {exc}") from exc
+            raise ValidationError(key="error.read_word_list", error=exc) from exc
         words = parse_text_word_list(decode_text_bytes(data))
     else:
         try:
             workbook = xlrd_local.open_workbook(path)
             words = read_word_list_from_spreadsheet(workbook)
         except Exception as exc:
-            raise ValidationError(
-                f"Cannot parse the spreadsheet word list: {exc}"
-            ) from exc
+            raise ValidationError(key="error.parse_spreadsheet", error=exc) from exc
     return dedupe_word_list(words)
 
 
@@ -81,13 +80,13 @@ def run_add_tags(
     add_tag = (add_tag_value or "").strip()
     field_name = (field_name_value or "").strip()
     if not field_name:
-        raise ValidationError("The Field Name cannot be empty.")
+        raise ValidationError(key="error.field_name_empty")
     if not add_tag:
-        raise ValidationError("The Tag to add cannot be empty.")
+        raise ValidationError(key="error.add_tag_empty")
 
     words = load_word_list(file_path_value)
     if not words:
-        raise ValidationError("The word list is empty.")
+        raise ValidationError(key="error.word_list_empty")
     word_set = set(words)
 
     result = BatchResult()
@@ -99,14 +98,14 @@ def run_add_tags(
             try:
                 note_ids.extend(col.find_notes(field_search(field_name, word)))
             except Exception as exc:
-                result.failed.append(f"search {word!r}: {exc}")
+                result.failed.append(tr("failure.search", word=repr(word), error=exc))
         note_ids = list(dict.fromkeys(note_ids))
 
     result.total = len(note_ids)
     if not note_ids:
         return result
 
-    undo = UndoSession(col, "Batch Add Tags")
+    undo = UndoSession(col, tr("undo.add_tags"))
     try:
         for index, note_id in enumerate(note_ids):
             if progress is not None and not progress(index, len(note_ids), str(note_id)):
@@ -116,7 +115,9 @@ def run_add_tags(
                 note = col.get_note(note_id)
                 if field_name not in note:
                     result.skipped += 1
-                    result.failed.append(f"note {note_id}: missing field {field_name}")
+                    result.failed.append(
+                        tr("failure.note_missing_field", nid=note_id, field=field_name)
+                    )
                     continue
                 if not matches_word_list(note, field_name, word_set):
                     result.skipped += 1
@@ -129,7 +130,7 @@ def run_add_tags(
                 result.updated += 1
             except Exception as exc:
                 result.skipped += 1
-                result.failed.append(f"note {note_id}: {exc}")
+                result.failed.append(tr("failure.note", nid=note_id, error=exc))
     finally:
         result.changes = undo.finish()
     return result

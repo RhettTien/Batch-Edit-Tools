@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any, Callable, Optional
 
 from .anki_compat import UndoSession
+from .i18n import tr
 from .logic import BatchResult, ValidationError, compute_replacement, tag_search
 
 # ``progress(done, total, current_item)`` returns False to stop early.
@@ -34,18 +35,18 @@ def run_replace_text(
     tag = (select_tag_value or "").strip()
     field_name = (field_name_value or "").strip()
     if not tag:
-        raise ValidationError("Tag Name is required to limit the affected notes.")
+        raise ValidationError(key="error.tag_required_for_replace")
     if not field_name:
-        raise ValidationError("Field Name is required.")
+        raise ValidationError(key="error.field_required")
     if not clear and was_replace_content_value == "":
-        raise ValidationError("Enter the text you want to replace.")
+        raise ValidationError(key="error.old_text_empty")
 
     note_ids = list(col.find_notes(tag_search(tag)))
     result = BatchResult(total=len(note_ids))
     if not note_ids:
         return result
 
-    undo = UndoSession(col, "Batch Replace Text")
+    undo = UndoSession(col, tr("undo.replace_text"))
     try:
         for index, note_id in enumerate(note_ids):
             if progress is not None and not progress(index, len(note_ids), str(note_id)):
@@ -55,7 +56,9 @@ def run_replace_text(
                 note = col.get_note(note_id)
                 if field_name not in note:
                     result.skipped += 1
-                    result.failed.append(f"note {note_id}: missing field {field_name}")
+                    result.failed.append(
+                        tr("failure.note_missing_field", nid=note_id, field=field_name)
+                    )
                     continue
                 content = note[field_name]
                 new_value, changed = compute_replacement(
@@ -73,7 +76,7 @@ def run_replace_text(
                 result.updated += 1
             except Exception as exc:
                 result.skipped += 1
-                result.failed.append(f"note {note_id}: {exc}")
+                result.failed.append(tr("failure.note", nid=note_id, error=exc))
     finally:
         result.changes = undo.finish()
     return result

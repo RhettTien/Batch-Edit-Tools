@@ -21,6 +21,7 @@ from .dialogs import (
     show_error,
     show_result,
     tag_items,
+    tr,
 )
 from .logic import DEFAULT_PREFIX, BatchEditError
 from .task_runner import TaskRunner
@@ -29,64 +30,57 @@ from .task_runner import TaskRunner
 class MainWindow(BatchDialog):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Batch Add Audio")
+        self.setWindowTitle(tr("audio.window_title"))
         self.setMinimumWidth(560)
 
         self.select_tag_edit = QLineEdit(self)
-        self.select_tag_edit.setPlaceholderText("Tag to look for (required)")
-        self._select_tag_btn = QPushButton("Select Tag", self)
+        self.select_tag_edit.setPlaceholderText(tr("text.ph_look_tag_required"))
+        self._select_tag_btn = QPushButton(tr("button.select_tag"), self)
         self._select_tag_btn.clicked.connect(self._pick_tag)
 
         self.find_field_edit = QLineEdit(self)
-        self.find_field_edit.setPlaceholderText("Field containing the word")
-        self._find_field_btn = QPushButton("Select Field", self)
+        self.find_field_edit.setPlaceholderText(tr("audio.ph_read_field"))
+        self._find_field_btn = QPushButton(tr("button.select_field"), self)
         self._find_field_btn.clicked.connect(self._pick_find_field)
 
         self.save_field_edit = QLineEdit(self)
-        self.save_field_edit.setPlaceholderText("Field to write [sound:...] into")
-        self._save_field_btn = QPushButton("Select Field", self)
+        self.save_field_edit.setPlaceholderText(tr("audio.ph_write_field"))
+        self._save_field_btn = QPushButton(tr("button.select_field"), self)
         self._save_field_btn.clicked.connect(self._pick_save_field)
 
         self.prefix_edit = QLineEdit(self)
         self.prefix_edit.setPlaceholderText(DEFAULT_PREFIX)
         self.sound_type_edit = QLineEdit(self)
-        self.sound_type_edit.setPlaceholderText("0: US, 1: UK (default 0)")
+        self.sound_type_edit.setPlaceholderText(tr("audio.ph_sound_type"))
         self.api_edit = QLineEdit(self)
-        self.api_edit.setPlaceholderText(
-            "Audio API prefix or template with {word}/{type}"
-        )
+        self.api_edit.setPlaceholderText(tr("audio.ph_api"))
         self.sleep_edit = QLineEdit(self)
-        self.sleep_edit.setPlaceholderText("Interval in ms (default 198)")
+        self.sleep_edit.setPlaceholderText(tr("audio.ph_sleep"))
 
         form = QFormLayout()
         row_tag = QHBoxLayout()
         row_tag.addWidget(self.select_tag_edit, 1)
         row_tag.addWidget(self._select_tag_btn)
-        form.addRow("Select Tag:", row_tag)
+        form.addRow(tr("label.select_tag"), row_tag)
 
         row_find = QHBoxLayout()
         row_find.addWidget(self.find_field_edit, 1)
         row_find.addWidget(self._find_field_btn)
-        form.addRow("Read Field:", row_find)
+        form.addRow(tr("audio.label_read_field"), row_find)
 
         row_save = QHBoxLayout()
         row_save.addWidget(self.save_field_edit, 1)
         row_save.addWidget(self._save_field_btn)
-        form.addRow("Write Field:", row_save)
+        form.addRow(tr("audio.label_write_field"), row_save)
 
-        form.addRow("Prefix Name:", self.prefix_edit)
-        form.addRow("Sound Type:", self.sound_type_edit)
-        form.addRow("Audio API:", self.api_edit)
-        form.addRow("Sleep Time:", self.sleep_edit)
+        form.addRow(tr("audio.label_prefix"), self.prefix_edit)
+        form.addRow(tr("audio.label_sound_type"), self.sound_type_edit)
+        form.addRow(tr("audio.label_api"), self.api_edit)
+        form.addRow(tr("audio.label_sleep"), self.sleep_edit)
 
-        self._start_btn = QPushButton("Batch Add Audio", self)
+        self._start_btn = QPushButton(tr("audio.btn_start"), self)
         self._start_btn.clicked.connect(self._start)
-        help_label = QLabel(
-            "If you have any question, click here: "
-            "<a href='https://github.com/RhettTien/Batch-Edit-Tools'>GitHub</a> "
-            "<a href='https://ankiweb.net/shared/info/1609139780'>AnkiWeb</a>",
-            self,
-        )
+        help_label = QLabel(tr("common.help_html"), self)
         help_label.setOpenExternalLinks(True)
 
         layout = QVBoxLayout(self)
@@ -97,7 +91,9 @@ class MainWindow(BatchDialog):
     def _pick_tag(self) -> None:
         from aqt import mw
 
-        chosen = choose_from_list(self, "Tags", "Select a tag", tag_items(mw))
+        chosen = choose_from_list(
+            self, tr("picker.tags_title"), tr("picker.select_tag_label"), tag_items(mw)
+        )
         if chosen is not None:
             self.select_tag_edit.setText(chosen)
 
@@ -106,11 +102,11 @@ class MainWindow(BatchDialog):
 
         chosen = choose_from_list(
             self,
-            "Fields",
-            "Select a field",
+            tr("picker.fields_title"),
+            tr("picker.select_field_label"),
             field_items(mw, self.select_tag_edit.text().strip()),
             editable=True,
-            placeholder="Field name",
+            placeholder=tr("picker.field_placeholder"),
         )
         if chosen is not None:
             target.setText(chosen)
@@ -126,18 +122,18 @@ class MainWindow(BatchDialog):
             return
         tag = self.select_tag_edit.text().strip()
         if not tag:
-            show_error(self, "Warning", "Tag Name is required.")
+            show_error(self, tr("dialog.warning_title"), tr("warn.tag_required"))
             return
         if not self.find_field_edit.text().strip():
-            show_error(self, "Warning", "The Field to read words from cannot be empty.")
+            show_error(self, tr("dialog.warning_title"), tr("warn.read_field_required"))
             return
         if not self.save_field_edit.text().strip():
-            show_error(self, "Warning", "Please select the field to write audio into.")
+            show_error(self, tr("dialog.warning_title"), tr("warn.write_field_required"))
             return
 
         runner = TaskRunner(
             self,
-            "Batch Add Audio",
+            tr("audio.window_title"),
             audio_function.run_add_audio,
             {
                 "select_tag_value": tag,
@@ -156,16 +152,19 @@ class MainWindow(BatchDialog):
             if self._runner is runner:
                 self._runner = None
             self.set_running(False)
-            show_result(self, result, "Updated notes")
+            show_result(self, result, tr("common.updated_notes"))
 
         def on_error(exc: Exception) -> None:
             if self._runner is runner:
                 self._runner = None
             self.set_running(False)
             if isinstance(exc, BatchEditError):
-                show_error(self, "Wrong!", str(exc))
+                show_error(self, tr("dialog.wrong_title"), str(exc))
             else:
-                show_error(self, "Error", f"Unexpected error: {exc}")
+                show_error(
+                    self, tr("dialog.error_title"),
+                    tr("dialog.unexpected_error", error=exc),
+                )
 
         runner.start(on_done, on_error)
 
