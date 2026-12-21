@@ -57,9 +57,13 @@ class BuildAddonTests(unittest.TestCase):
         self.assertTrue(output.exists())
         with zipfile.ZipFile(output) as archive:
             names = archive.namelist()
+            license_text = archive.read("xlrd_local/LICENSE").decode("utf-8")
         self.assertIn("__init__.py", names)
         self.assertIn("manifest.json", names)
         self.assertIn("i18n.py", names)
+        self.assertIn("xlrd_local/LICENSE", names)
+        self.assertIn("Stephen John Machin", license_text)
+        self.assertIn("David Giffin", license_text)
         self.assertFalse(any(name.startswith(("tests/", "scripts/", "dist/")) for name in names))
         self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in names))
 

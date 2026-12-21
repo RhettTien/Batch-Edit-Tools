@@ -70,5 +70,5 @@
 - CI：增加 Python 3.9 / 3.11 矩阵工作流，运行测试、编译检查和打包脚本。[已完成：`.github/workflows/ci.yml`]
 - 打包脚本增加 manifest 字段校验、归档内容校验与发布前检查。[已完成]
 - 补测试：`UndoSession` 异常合并、`TaskRunner` 主线程回调与取消、UI 表单校验、`.xlsx`/`.xls` 解析样本。[部分完成：已补 `.xlsx` 回归测试（共享字符串、数字、中文、内联字符串、zip 关闭）；`.xls` 样本仍缺]
-- 第三方许可说明：`xlrd_local` 为 BSD 风格许可，项目为 Apache 2.0；若引入 openpyxl 需一并说明。[待补，随依赖方案一起决定]
+- 第三方许可说明：`xlrd_local` 为 BSD 风格许可，项目为 Apache 2.0；若引入 openpyxl 需一并说明。[已完成：新增 `xlrd_local/LICENSE` 完整条款与来源说明，README 中英文补充，打包脚本校验并随 `.ankiaddon` 分发]
 - 在真实 Anki 2.1.61（Qt5）与 23.10.1+（Qt6）回归三个功能：进度、取消、撤销、窗口生命周期、媒体写入。[用户已在本机测试；Anki/Qt 版本与具体覆盖项未记录]

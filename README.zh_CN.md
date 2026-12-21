@@ -91,3 +91,8 @@ python scripts/build_addon.py
 ## 许可
 
 Apache License 2.0，见 [LICENSE](LICENSE)。
+
+`xlrd_local/` 是 xlrd 1.2.0 的修改子集（版权归 Stephen John Machin、Lingfo
+Pty Ltd 及贡献者所有；部分早期代码版权归 David Giffin 所有），按 BSD 风格许可
+分发。完整条款见 [xlrd_local/LICENSE](xlrd_local/LICENSE)；Apache License 2.0
+不覆盖该目录的许可。

@@ -115,3 +115,8 @@ before release.
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+`xlrd_local/` is a modified subset of xlrd 1.2.0 (Copyright Stephen John
+Machin, Lingfo Pty Ltd, and contributors; portions Copyright David Giffin)
+distributed under a BSD-style licence. See [xlrd_local/LICENSE](xlrd_local/LICENSE)
+for the full terms; the Apache License 2.0 does not override them.

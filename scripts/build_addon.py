@@ -29,6 +29,8 @@ RUNTIME_FILES = (
     "manifest.json",
     "requirements.txt",
 )
+# ``LICENSE`` files in RUNTIME_DIRS are kept so third-party notices ship
+# with the add-on archive; only compiled bytecode is excluded.
 RUNTIME_DIRS = ("xlrd_local",)
 EXCLUDED_SUFFIXES = {".pyc", ".pyo"}
 EXCLUDED_PARTS = {"__pycache__", "tests", "scripts", "dist", "screenshots", "screenshot"}
@@ -132,7 +134,13 @@ def _verify_archive(output: Path) -> None:
             raise BuildError("Archive is missing top-level manifest.json.")
         manifest = json.loads(archive.read("manifest.json").decode("utf-8"))
         validate_manifest(manifest)
-        for required in ("__init__.py", "i18n.py", "logic.py", "task_runner.py"):
+        for required in (
+            "__init__.py",
+            "i18n.py",
+            "logic.py",
+            "task_runner.py",
+            "xlrd_local/LICENSE",
+        ):
             if required not in names:
                 raise BuildError(f"Archive is missing runtime module {required}.")
 
